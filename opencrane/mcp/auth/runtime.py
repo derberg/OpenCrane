@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 # endpoint modes); named keys correspond to /mcp/<name> endpoints.
 _access_policies: "dict[str, AllowAllPolicy | ScopeSourcesPolicy] | None" = None
 
+# Module-level per-endpoint ``access_hint`` cache (endpoint name -> text);
+# cleared by reset_auth_runtime().
+_access_hints: dict[str, str] | None = None
+
 # The endpoint name that is serving the current request, set by the per-endpoint
 # middleware in http_server. Defaults to "" (the root /mcp endpoint), so single-
 # endpoint deployments and stdio need no wiring.
@@ -196,14 +200,40 @@ def resolve_allowed_sources(requested: list[str] | None = None) -> list[str] | N
     return get_access_policy().authorize(current_scopes(), requested)
 
 
+def current_access_hint() -> str:
+    """Return the ``access_hint`` of the endpoint serving the current request.
+
+    The hints of every endpoint are read once and cached until
+    ``reset_auth_runtime()``. An endpoint without a hint, or a config.yaml that
+    cannot be read, gives ``""``: the hint only adds text to an answer that the
+    source policy already decided, so it never blocks one.
+    """
+    global _access_hints
+    if _access_hints is None:
+        from opencrane.mcp.auth.config_model import load_mapping_data, parse_auth_endpoints
+        from opencrane.mcp.server import _get_source_keys
+
+        mapping_file = Path(os.environ.get("MAPPING_FILE", ".opencrane/config.yaml"))
+        try:
+            endpoints = parse_auth_endpoints(
+                load_mapping_data(mapping_file), set(_get_source_keys())
+            )
+            _access_hints = {name: cfg.access_hint for name, cfg in endpoints.items()}
+        except Exception as exc:
+            logger.error(f"Cannot read access_hint from config.yaml: {exc}")
+            _access_hints = {}
+    return _access_hints.get(_current_endpoint.get(), "")
+
+
 def reset_auth_runtime() -> None:
     """Clear the cached access policies and per-request auth state.
 
     Call this in tests (via fixture teardown or explicit reset) and whenever
     the project configuration changes at runtime.
     """
-    global _access_policies
+    global _access_policies, _access_hints
     _access_policies = None
+    _access_hints = None
     _optional_scopes.set(None)
     _allowed_sources.set(None)
     _current_endpoint.set("")

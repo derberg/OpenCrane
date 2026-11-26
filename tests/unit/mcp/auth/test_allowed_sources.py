@@ -110,7 +110,7 @@ async def test_allowed_sources_empty_short_circuits(monkeypatch):
         })
 
     assert len(res) == 1
-    assert res[0].text == "No results found."
+    assert res[0].text == f"No results. {mcp_server.ACCESS_RESTRICTED_NOTE}"
     assert recording.calls == []
 
 
@@ -129,5 +129,5 @@ async def test_allowed_sources_empty_with_client_filter_short_circuits(monkeypat
             "source_names": ["cgw"],
         })
 
-    assert res[0].text == "No results found."
+    assert res[0].text == f"No results. {mcp_server.ACCESS_RESTRICTED_NOTE}"
     assert recording.calls == []

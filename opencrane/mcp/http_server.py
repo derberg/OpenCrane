@@ -88,6 +88,36 @@ class _PassthroughArgModel(ArgModelBase):
         return {"arguments": dict(self.__pydantic_extra__ or {})}
 
 
+class _CallerScopedFastMCP(FastMCP):
+    """FastMCP that lists ``search_docs`` with only the caller's sources.
+
+    Tools are registered once at startup, when no caller is known, so the
+    ``search_docs`` topics and ``source_names`` enum are rebuilt on every
+    ``tools/list`` request. The project middleware and the auth middleware run
+    before the request reaches FastMCP, so ``resolve_allowed_sources`` sees the
+    same caller here as in the tool call. The list is the caller's sources
+    within the endpoint-wide limit from :func:`_advertised_source_keys`.
+    """
+
+    def __init__(self, *args, endpoint_source_keys=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._endpoint_source_keys = endpoint_source_keys
+
+    async def list_tools(self):
+        from opencrane.mcp import server as s
+
+        keys = s._caller_source_keys()
+        if self._endpoint_source_keys is not None:
+            limit = self._endpoint_source_keys
+            if keys is None:
+                keys = limit
+            else:
+                caller = set(keys)
+                keys = [k for k in limit if k in caller]
+        tools = await super().list_tools()
+        return [s._build_search_tool(keys) if t.name == "search_docs" else t for t in tools]
+
+
 def _register(mcp, name, description, input_schema, handler):
     """Register an existing handler + hand-built schema as a FastMCP tool."""
     mcp._tool_manager._tools[name] = Tool(
@@ -123,14 +153,14 @@ async def health_handler(_request):
 
 
 def _advertised_source_keys(auth_config):
-    """Which source names an endpoint advertises in its ``search_docs`` tool.
+    """The most source names an endpoint may list in its ``search_docs`` tool.
 
     An open endpoint (``type: none``) that restricts anonymous callers to a fixed
-    ``default_sources`` set advertises only those, so a public endpoint does not
-    expose the names of private topics served on another endpoint. Every other
-    endpoint — an open endpoint with no restriction, or an authenticated one whose
-    per-caller sources are resolved at request time — advertises all sources
-    (returns ``None``, which ``_build_search_tool`` treats as "all").
+    ``default_sources`` set lists at most those, so a public endpoint does not
+    expose the names of private topics served on another endpoint. For every
+    other endpoint this returns ``None`` (no endpoint-wide limit), and
+    :class:`_CallerScopedFastMCP` narrows the list to each caller's own sources
+    on every ``tools/list`` request.
     """
     if auth_config.type == "none" and auth_config.default_sources:
         from opencrane.mcp.server import _get_source_keys
@@ -416,8 +446,10 @@ def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
     auth_kwargs = build_fastmcp_auth(auth_config, resource_url_suffix=resource_url_suffix)
     logger.info(f"MCP HTTP auth mode ({streamable_http_path}): {auth_config.type}")
 
-    mcp = FastMCP(
+    source_keys = _advertised_source_keys(auth_config)
+    mcp = _CallerScopedFastMCP(
         "opencrane",
+        endpoint_source_keys=source_keys,
         stateless_http=True,
         json_response=False,
         lifespan=life,
@@ -425,7 +457,7 @@ def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
         transport_security=_transport_security(),
         **auth_kwargs,
     )
-    _register_tools(mcp, source_keys=_advertised_source_keys(auth_config))
+    _register_tools(mcp, source_keys=source_keys)
 
     if "auth_server_provider" in auth_kwargs:
         _register_login_route(

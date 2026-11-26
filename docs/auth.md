@@ -282,6 +282,58 @@ When either key is set, OpenCrane resolves the sources for each request in the f
 4. When the client passes the `source_names` parameter, OpenCrane keeps only the names that are also allowed. The client can narrow the set but never expand it.
 5. An empty resulting set returns zero results.
 
+The same allowed set decides which source names the tool list shows to the caller. For what the caller sees, see [Keep source names private](#keep-source-names-private).
+
+---
+
+## Keep source names private
+
+On an endpoint with a source policy, the source names stay private to the callers who may read them. A source policy is a `scope_sources` or `default_sources` key, or a middleware that calls `set_allowed_sources`. OpenCrane applies the following rules:
+
+- The tool list names only the caller's sources. This rule covers the topics in the `search_docs` description and the `source_names` enum. OpenCrane builds the list again for each `tools/list` request, with the source policy of that request.
+- A source that the caller may not read gets the same answer as a source that does not exist. The answer never confirms that a source name exists.
+- An empty answer under a source policy does not read as missing documentation. Instead of `No results found.`, the tool answers with the following note:
+
+  ```text
+  No results. Your account may not be allowed to read every documentation source, so a missing topic can be an access restriction rather than missing documentation.
+  ```
+
+The note also follows the answer in the following cases:
+
+- A `search_docs` request names a source that the policy removes, and the other sources return results. The results come first, then the note in its own content block.
+- A lookup tool such as `get_section` finds nothing for the ID that the caller passes. The not-found text comes first, then the note in its own content block.
+
+Without a source policy, every caller reads every source. The tools then list every source and answer an empty search with `No results found.`.
+
+If OpenCrane cannot resolve the caller's sources for a `tools/list` request, the tool list names no sources. An example is a `.opencrane/config.yaml` file that OpenCrane cannot parse.
+
+### Add your own text to the note
+
+To tell callers how to get access, set `access_hint` on the endpoint's `auth:` entry. OpenCrane adds the text after the note. Without `access_hint`, the note ends after its own sentence. The following example adds a hint to the authenticated endpoint of a deployment:
+
+```yaml
+# .opencrane/config.yaml
+auth:
+  public:
+    type: none
+    default_sources: [handbook]
+    access_hint: Sign in through the /mcp/private endpoint to read the internal documentation.
+  private:
+    type: oauth
+    oidc:
+      issuer: {ISSUER_URL}
+      audience: {AUDIENCE}
+    access_hint: To request access to more sources, ask the documentation team at {ACCESS_REQUEST_URL}.
+```
+
+The value must be a string. A flat `auth:` block takes `access_hint` in the same way. Do not name private sources in `access_hint`, because every caller of the endpoint reads it.
+
+### Limits of the per-caller tool list
+
+MCP clients keep the tool list for the whole session. A caller who gets access to a new source during a session can search that source at once. The tool list shows its name only after the client reconnects.
+
+The middleware must call `set_allowed_sources` on every request to the endpoint, `tools/list` included. A middleware that sets the sources only for tool calls makes the tool list fall back to the endpoint's `scope_sources` and `default_sources` policy.
+
 ---
 
 ## Authorize requests with custom middleware
@@ -319,7 +371,7 @@ class Config(OpenCraneConfig):
     middleware = [SourceAuthorizer]
 ```
 
-A source set from `set_allowed_sources` replaces the endpoint's `scope_sources` and `default_sources` policy. The client's `source_names` can only narrow that set, and an empty set returns zero results. If no middleware sets a source set, the endpoint's policy applies.
+A source set from `set_allowed_sources` replaces the endpoint's `scope_sources` and `default_sources` policy. The client's `source_names` can only narrow that set, and an empty set returns zero results. If no middleware sets a source set, the endpoint's policy applies. The same source set decides which source names the tool list shows to the caller. See [Keep source names private](#keep-source-names-private).
 
 ### Resolve sources from an external permissions service
 
@@ -434,9 +486,10 @@ The following rules and limits apply to named endpoints:
   - `default_sources`
   - `oidc`
   - `local`
+  - `access_hint`
 - Named endpoints do not support `allow_anonymous`. If you set it on a named `oauth` entry, OpenCrane refuses to start. On other types, OpenCrane ignores it. For open access, add a `type: none` endpoint.
 - A deployment can expose at most one authenticated endpoint, together with any number of `type: none` endpoints. An authenticated endpoint is a `local`, `oauth`, or `custom` endpoint. With two authenticated endpoints, OpenCrane refuses to start.
-- Only a `type: none` endpoint with `default_sources` limits the sources it advertises. The limit applies to its topic list and to the `source_names` enum of `search_docs`. The endpoint then does not show the names of private sources served elsewhere. Every other endpoint advertises all sources. Advertising does not restrict results. The endpoint's source policy does.
+- Each endpoint lists to each caller only the sources that the caller may read on that endpoint. The list covers the topics and the `source_names` enum of `search_docs`. A `type: none` endpoint with `default_sources` never lists other sources, even when a middleware grants more. See [Keep source names private](#keep-source-names-private).
 - All endpoints share one readiness probe at `/health`.
 
 ---
@@ -447,7 +500,7 @@ The stdio transport is always unauthenticated. OAuth applies only to the HTTP tr
 
 A stdio caller has no scopes, so the policy of the root endpoint at `/mcp` determines which sources the caller gets. The following rules apply:
 
-- With a flat `auth:` block, the caller gets `default_sources`. If neither `scope_sources` nor `default_sources` is set, the caller gets all sources.
+- With a flat `auth:` block, the caller gets `default_sources`, and the tool list names only those sources. If neither `scope_sources` nor `default_sources` is set, the caller gets all sources.
 - A named `auth:` map has no root endpoint, so the caller gets no results.
 - If `.opencrane/config.yaml` contains invalid YAML, OpenCrane logs one `ERROR` that names the file and the parse problem. Until you fix the file, OpenCrane does not apply `default_sources`, and the caller gets all sources. The HTTP transport does not start with such a file.
 
@@ -462,6 +515,7 @@ The following notes summarize the security behavior of the HTTP transport:
 - In the `local` mode, `PUBLIC_URL` must use HTTPS outside local development. Credentials come only from environment variables, and token matching uses a constant-time comparison.
 - The `oauth` mode rejects tokens that were not issued for `oidc.audience`, which prevents confused-deputy attacks. The exception is `oidc.verify_audience: false`.
 - Every built-in tool that returns chunks applies the source policy. For an ID from a source outside the policy, the tool returns the same answer as for an ID that does not exist.
+- The tool list names only the sources that the caller may read. A source name outside the caller's policy gets the same answer as a name that does not exist. See [Keep source names private](#keep-source-names-private).
 - An open endpoint without `default_sources`, or `allow_anonymous: true` without a source policy, gives anyone every source. OpenCrane starts, and logs a `WARNING` that names the endpoint.
 - Misconfigured authentication fails closed. OpenCrane raises an error at startup and refuses to serve in the following cases:
   - A missing `PUBLIC_URL`

@@ -18,7 +18,7 @@ import pytest
 
 pytestmark = pytest.mark.integration
 
-from opencrane.mcp.server import call_tool
+from opencrane.mcp.server import ACCESS_RESTRICTED_NOTE, call_tool
 from opencrane.mcp.services.embeddings import EmbeddingService
 from opencrane.mcp.services.milvus_client import MilvusService
 from opencrane.mcp.auth.runtime import reset_auth_runtime, set_allowed_sources
@@ -167,6 +167,6 @@ async def test_lookup_tools_hide_sources_outside_allowed_sources(two_source_look
     for tool in ("get_yaml_definition", "get_list_members", "get_table_members"):
         assert ALPHA in texts[(tool, "a")]
         assert BETA not in texts[(tool, "b")]
-    assert texts[("get_yaml_definition", "b")] == "Chunk not found: yaml_source-b"
-    assert texts[("get_list_members", "b")] == "No list found for list_id='list-source-b'."
-    assert texts[("get_table_members", "b")] == "No table found for table_id='table-source-b'."
+    assert texts[("get_yaml_definition", "b")] == f"Chunk not found: yaml_source-b\n{ACCESS_RESTRICTED_NOTE}"
+    assert texts[("get_list_members", "b")] == f"No list found for list_id='list-source-b'.\n{ACCESS_RESTRICTED_NOTE}"
+    assert texts[("get_table_members", "b")] == f"No table found for table_id='table-source-b'.\n{ACCESS_RESTRICTED_NOTE}"

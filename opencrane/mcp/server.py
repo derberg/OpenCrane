@@ -697,6 +697,19 @@ ACCESS_RESTRICTED_NOTE = (
 )
 
 
+def _policy_hides_sources(permitted) -> bool:
+    """True when the caller's ``permitted`` sources leave out a configured source.
+
+    ``None`` (no policy) hides nothing. A policy that permits every configured
+    source hides nothing either, so its caller never gets the access note. With
+    no sources in config.yaml the answer is unknown, so any policy counts.
+    """
+    if permitted is None:
+        return False
+    keys = set(_get_source_keys())
+    return not keys or not keys <= set(permitted)
+
+
 def _access_note() -> str:
     """``ACCESS_RESTRICTED_NOTE`` followed by the endpoint's ``access_hint``, if any."""
     from opencrane.mcp.auth.runtime import current_access_hint
@@ -1124,14 +1137,15 @@ async def _search_documentation_impl(
     # Under a source policy an empty answer may hide what the caller cannot
     # read, so it says so. A requested name the policy dropped gets the same
     # note whether the source exists or not, so the answer never confirms a name.
-    restricted = resolve_allowed_sources() is not None
+    restricted = _policy_hides_sources(resolve_allowed_sources())
     dropped = restricted and source_names is not None and bool(set(source_names) - set(decision))
     # SECURITY: an empty allowlist means zero permitted sources — short-circuit,
     # because passing [] to the search backends is falsy and would DISABLE the
     # source filter (leaking all sources). None = no restriction (AllowAll).
-    if restricted and len(decision) == 0:
+    if decision is not None and len(decision) == 0:
         logger.info("   🔒 search: no sources permitted for this caller")
-        return [TextContent(type="text", text=f"No results. {_access_note()}")]
+        text = f"No results. {_access_note()}" if restricted else "No results found."
+        return [TextContent(type="text", text=text)]
     source_names = decision
     # --------------------------------------
     metadata_contains = arguments.get("metadata_contains")
@@ -1884,7 +1898,7 @@ def _not_found(text: str, permitted: set | None) -> list[TextContent]:
     not exist get the same answer.
     """
     answer = [TextContent(type="text", text=text)]
-    if permitted is not None:
+    if _policy_hides_sources(permitted):
         answer.append(TextContent(type="text", text=_access_note()))
     return answer
 

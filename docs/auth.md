@@ -292,7 +292,7 @@ On an endpoint with a source policy, the source names stay private to the caller
 
 - The tool list names only the caller's sources. This rule covers the topics in the `search_docs` description and the `source_names` enum. OpenCrane builds the list again for each `tools/list` request, with the source policy of that request.
 - A source that the caller may not read gets the same answer as a source that does not exist. The answer never confirms that a source name exists.
-- An empty answer under a source policy does not read as missing documentation. Instead of `No results found.`, the tool answers with the following note:
+- An empty answer does not read as missing documentation when the policy hides a source from the caller. Instead of `No results found.`, the tool answers with the following note:
 
   ```text
   No results. Your account may not be allowed to read every documentation source, so a missing topic can be an access restriction rather than missing documentation.
@@ -303,9 +303,9 @@ The note also follows the answer in the following cases:
 - A `search_docs` request names a source that the policy removes, and the other sources return results. The results come first, then the note in its own content block.
 - A lookup tool such as `get_section` finds nothing for the ID that the caller passes. The not-found text comes first, then the note in its own content block.
 
-Without a source policy, every caller reads every source. The tools then list every source and answer an empty search with `No results found.`.
+A caller who may read every configured source gets no note. Without a source policy, every caller reads every source. The tools then list every source and answer an empty search with `No results found.`.
 
-If OpenCrane cannot resolve the caller's sources for a `tools/list` request, the tool list names no sources. An example is a `.opencrane/config.yaml` file that OpenCrane cannot parse.
+If the source policy fails with an error during a `tools/list` request, the tool list names no sources. Over the stdio transport, a `.opencrane/config.yaml` file that OpenCrane cannot parse does not count as such an error. The stdio caller then gets all sources. See [Access control over the stdio transport](#access-control-over-the-stdio-transport).
 
 ### Add your own text to the note
 
@@ -326,13 +326,13 @@ auth:
     access_hint: To request access to more sources, ask the documentation team at {ACCESS_REQUEST_URL}.
 ```
 
-The value must be a string. A flat `auth:` block takes `access_hint` in the same way. Do not name private sources in `access_hint`, because every caller of the endpoint reads it.
+The value must be a string. A flat `auth:` block takes `access_hint` in the same way. In a named `auth:` map, set `access_hint` inside each endpoint. A top-level `access_hint` next to named endpoints stops OpenCrane at startup. Do not name private sources in `access_hint`, because every caller of the endpoint reads it.
 
 ### Limits of the per-caller tool list
 
 MCP clients keep the tool list for the whole session. A caller who gets access to a new source during a session can search that source at once. The tool list shows its name only after the client reconnects.
 
-The middleware must call `set_allowed_sources` on every request to the endpoint, `tools/list` included. A middleware that sets the sources only for tool calls makes the tool list fall back to the endpoint's `scope_sources` and `default_sources` policy.
+The middleware must call `set_allowed_sources` on every request to the endpoint, `tools/list` included. A middleware that sets the sources only for tool calls makes the tool list fall back to the endpoint's `scope_sources` and `default_sources` policy. Without either key, that tool list names every source. Set `default_sources` on the endpoint as a fallback.
 
 ---
 
@@ -478,7 +478,7 @@ For a `type: oauth` endpoint, OpenCrane publishes the protected-resource metadat
 
 The following rules and limits apply to named endpoints:
 
-- A missing `auth:` block still means a single endpoint at `/mcp`. So does a flat block with a top-level `type:` or any other single-block key, such as `scope_sources`.
+- A missing `auth:` block still means a single endpoint at `/mcp`. So does a flat block with a top-level `type:` or any other single-block key, such as `scope_sources`. A single-block key next to a named endpoint stops OpenCrane at startup.
 - Endpoint names can contain letters, digits, `-`, and `_`. A name must not match a reserved single-block key. Otherwise, OpenCrane reads the block as a single flat endpoint. The reserved keys are the following:
   - `type`
   - `allow_anonymous`

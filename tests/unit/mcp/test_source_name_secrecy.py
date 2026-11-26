@@ -68,6 +68,16 @@ class TestAccessHintConfig:
         assert endpoints["public"].access_hint == "Sign in at /mcp/private."
         assert endpoints["private"].access_hint == "Ask #docs-access."
 
+    @pytest.mark.parametrize("flat_key", ["access_hint", "type"])
+    def test_flat_key_next_to_named_endpoints_is_rejected(self, flat_key):
+        """Reading the mix as one flat block would drop the named endpoints' policies."""
+        data = {"auth": {
+            flat_key: "none",
+            "public": {"type": "none", "default_sources": ["alpha"]},
+        }}
+        with pytest.raises(AuthConfigError, match=r"mixes single-endpoint keys .* \['public'\]"):
+            parse_auth_endpoints(data, set())
+
     @pytest.mark.parametrize("value", [42, ["a"], {"a": 1}])
     def test_non_string_is_rejected(self, value):
         with pytest.raises(AuthConfigError, match="access_hint must be a string"):
@@ -403,6 +413,55 @@ class TestSearchAnswers:
         assert len(texts) == 1 and NOTE not in texts[0]
 
     @pytest.mark.anyio
+    async def test_caller_who_reads_every_source_gets_no_note(self, backend, tmp_path, monkeypatch):
+        _config(tmp_path, monkeypatch)
+        set_allowed_sources(SOURCES)
+        assert await _search(source_names=["no-such-source"]) == ["No results found."]
+        backend.empty = True
+        assert await _search() == ["No results found."]
+        assert backend.calls == [list(SOURCES)]
+
+    @pytest.mark.anyio
+    async def test_policy_without_configured_sources_keeps_the_note(self, backend, tmp_path, monkeypatch):
+        monkeypatch.setenv("MAPPING_FILE", str(tmp_path / "missing.yaml"))
+        set_allowed_sources(())
+        assert await _search() == [RESTRICTED]
+
+    def test_note_and_hint_over_http_on_a_named_endpoint(self, tmp_path, monkeypatch):
+        """End to end: the endpoint routing picks the hint of the endpoint called."""
+        from opencrane.mcp import http_server
+
+        _config(tmp_path, monkeypatch, (
+            "auth:\n"
+            "  docs:\n"
+            "    type: none\n"
+            "    default_sources: [alpha]\n"
+            "    access_hint: Ask the docs team.\n"
+        ))
+        monkeypatch.setattr("opencrane.cli.load_config", lambda _arg: type("C", (), {})())
+
+        def call(client, source):
+            response = client.post(
+                "/mcp/docs",
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {
+                    "name": "search_docs",
+                    "arguments": {"query": "q", "source_names": [source]},
+                }},
+                headers={"Accept": "application/json, text/event-stream"},
+            )
+            data = next(
+                line[len("data:"):] for line in response.text.splitlines()
+                if line.startswith("data:")
+            )
+            return [c["text"] for c in json.loads(data)["result"]["content"]]
+
+        with patch("opencrane.mcp.http_server.init_services", new=AsyncMock()):
+            with TestClient(http_server.build_asgi_app()) as client:
+                denied = call(client, "gtpc-gw")
+                missing = call(client, "no-such-source")
+        assert denied == missing == [f"{RESTRICTED} Ask the docs team."]
+
+    @pytest.mark.anyio
     async def test_malformed_names_are_rejected_the_same_way(self, backend, tmp_path, monkeypatch):
         """The filter check runs before authorization, so it cannot confirm a name."""
         _config(tmp_path, monkeypatch)
@@ -478,6 +537,15 @@ class TestLookupAnswers:
         _config(tmp_path, monkeypatch)
         set_allowed_sources(())
         assert _texts(await s.get_section({"chunk_id": "p_priv"})) == ["No section found.", NOTE]
+
+    @pytest.mark.parametrize("tool,_denied,missing", LOOKUPS)
+    @pytest.mark.anyio
+    async def test_caller_who_reads_every_source_gets_no_note(
+        self, lookups, tmp_path, monkeypatch, tool, _denied, missing
+    ):
+        _config(tmp_path, monkeypatch)
+        set_allowed_sources(SOURCES)
+        assert len(await s.call_tool(tool, missing)) == 1
 
     @pytest.mark.parametrize("tool,_denied,missing", LOOKUPS)
     @pytest.mark.anyio

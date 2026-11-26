@@ -164,6 +164,17 @@ def parse_auth_endpoints(data: dict, known_sources: set[str]) -> dict[str, AuthC
     if not auth:
         return {"": AuthConfig()}
     if _FLAT_AUTH_KEYS & set(auth):
+        # A mapping under any other key is a named endpoint. Reading the block as
+        # flat would drop that endpoint and its policy, and could serve every
+        # source from an open root endpoint, so the mix stops the server.
+        named = sorted(
+            str(k) for k, v in auth.items() if k not in _FLAT_AUTH_KEYS and isinstance(v, dict)
+        )
+        if named:
+            raise AuthConfigError(
+                f"auth mixes single-endpoint keys {sorted(_FLAT_AUTH_KEYS & set(auth))} with "
+                f"named endpoints {named}. Move those keys into each named endpoint"
+            )
         return {"": _parse_auth_entry(auth, known_sources)}
 
     endpoints: dict[str, AuthConfig] = {}

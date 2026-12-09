@@ -171,11 +171,11 @@ def parse_auth_endpoints(data: dict, known_sources: set[str]) -> dict[str, AuthC
             str(k) for k, v in auth.items() if k not in _FLAT_AUTH_KEYS and isinstance(v, dict)
         )
         if unknown:
-            flat = sorted(_FLAT_AUTH_KEYS & set(auth))
+            flat = ", ".join(sorted(_FLAT_AUTH_KEYS & set(auth)))
             raise AuthConfigError(
-                f"auth has single-endpoint keys {flat} and unknown keys {unknown}. Fix or "
-                f"remove a misspelled key. If {unknown} are named endpoints, move {flat} "
-                "into each named endpoint"
+                f"auth has single-endpoint keys ({flat}) and unknown keys ({', '.join(unknown)}). "
+                "Fix or remove a misspelled key. For named endpoints, move the "
+                "single-endpoint keys into each named endpoint"
             )
         return {"": _parse_auth_entry(auth, known_sources)}
 

@@ -75,12 +75,12 @@ class TestAccessHintConfig:
             flat_key: "none",
             "public": {"type": "none", "default_sources": ["alpha"]},
         }}
-        with pytest.raises(AuthConfigError, match=r"unknown keys \['public'\]"):
+        with pytest.raises(AuthConfigError, match=r"unknown keys \(public\)"):
             parse_auth_endpoints(data, set())
 
     def test_misspelled_mapping_key_in_a_flat_block_is_rejected(self):
         data = {"auth": {"type": "none", "scope_source": {"docs:all": ["alpha"]}}}
-        with pytest.raises(AuthConfigError, match=r"unknown keys \['scope_source'\]. Fix or remove"):
+        with pytest.raises(AuthConfigError, match=r"unknown keys \(scope_source\)\. Fix or remove"):
             parse_auth_endpoints(data, set())
 
     def test_flat_block_with_its_own_mapping_keys_still_parses(self):

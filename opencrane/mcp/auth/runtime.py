@@ -204,7 +204,8 @@ def current_access_hint() -> str:
     """Return the ``access_hint`` of the endpoint serving the current request.
 
     The hints of every endpoint are read once and cached until
-    ``reset_auth_runtime()``. An endpoint without a hint, or a config.yaml that
+    ``reset_auth_runtime()``. A read error is not cached, so the next answer
+    reads config.yaml again. An endpoint without a hint, or a config.yaml that
     cannot be read, gives ``""``: the hint only adds text to an answer that the
     source policy already decided, so it never blocks one.
     """

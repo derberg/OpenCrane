@@ -666,6 +666,58 @@ def _get_source_keys() -> list[str]:
         return []
 
 
+def _caller_source_keys() -> list[str] | None:
+    """Return the source keys the current caller may read, or ``None`` for all.
+
+    The tools list these names, so a caller never sees the name of a source it
+    may not read. Uses the same ``resolve_allowed_sources`` decision as the
+    search, keeps only configured sources, in config order. When the decision
+    cannot be made, for example because config.yaml cannot be parsed, it
+    returns ``[]``: the tools then list no source names rather than all of them.
+    """
+    from opencrane.mcp.auth import runtime
+
+    try:
+        decision = runtime.resolve_allowed_sources()
+    except Exception as exc:
+        logger.error(f"Cannot resolve the caller's sources, listing none: {exc}")
+        return []
+    if decision is None:
+        return None
+    allowed = set(decision)
+    return [key for key in _get_source_keys() if key in allowed]
+
+
+# The answer to a search or lookup that a source policy may have narrowed. It
+# never names a source, so a denied source and one that does not exist get the
+# same answer.
+ACCESS_RESTRICTED_NOTE = (
+    "You may not have access to every documentation source, so a "
+    "missing topic can be an access restriction rather than missing documentation."
+)
+
+
+def _policy_hides_sources(permitted) -> bool:
+    """True when the caller's ``permitted`` sources leave out a configured source.
+
+    ``None`` (no policy) hides nothing. A policy that permits every configured
+    source hides nothing either, so its caller never gets the access note. With
+    no sources in config.yaml the answer is unknown, so any policy counts.
+    """
+    if permitted is None:
+        return False
+    keys = set(_get_source_keys())
+    return not keys or not keys <= set(permitted)
+
+
+def _access_note() -> str:
+    """``ACCESS_RESTRICTED_NOTE`` followed by the endpoint's ``access_hint``, if any."""
+    from opencrane.mcp.auth.runtime import current_access_hint
+
+    hint = current_access_hint()
+    return f"{ACCESS_RESTRICTED_NOTE} {hint}" if hint else ACCESS_RESTRICTED_NOTE
+
+
 # Milvus rejects a search whose topk exceeds 16384, so a larger candidate pool
 # would make every hybrid query fail.
 MAX_HYBRID_CANDIDATE_POOL = 16384
@@ -921,9 +973,9 @@ app = Server("opencrane")
 
 @app.list_tools()
 async def list_tools() -> list[Tool]:
-    """List available tools."""
+    """List available tools, with only the sources the caller may read."""
     tools = [
-        _build_search_tool(),
+        _build_search_tool(_caller_source_keys()),
         Tool(
             name="health",
             description=HEALTH_TOOL_DESCRIPTION,
@@ -1082,12 +1134,18 @@ async def _search_documentation_impl(
     # A project middleware's declared sources take precedence over the scope
     # policy; client-supplied source_names can narrow, never expand.
     decision = resolve_allowed_sources(source_names)
+    # Under a source policy an empty answer may hide what the caller cannot
+    # read, so it says so. A requested name the policy dropped gets the same
+    # note whether the source exists or not, so the answer never confirms a name.
+    restricted = _policy_hides_sources(resolve_allowed_sources())
+    dropped = restricted and source_names is not None and bool(set(source_names) - set(decision))
     # SECURITY: an empty allowlist means zero permitted sources — short-circuit,
     # because passing [] to the search backends is falsy and would DISABLE the
     # source filter (leaking all sources). None = no restriction (AllowAll).
     if decision is not None and len(decision) == 0:
         logger.info("   🔒 search: no sources permitted for this caller")
-        return [TextContent(type="text", text="No results found.")]
+        text = f"No results. {_access_note()}" if restricted else "No results found."
+        return [TextContent(type="text", text=text)]
     source_names = decision
     # --------------------------------------
     metadata_contains = arguments.get("metadata_contains")
@@ -1112,7 +1170,8 @@ async def _search_documentation_impl(
         def _format(results: list[dict]) -> list[TextContent]:
             if not results:
                 logger.info("   📖 search: 0 results found")
-                return [TextContent(type="text", text="No results found.")]
+                text = f"No results. {_access_note()}" if restricted else "No results found."
+                return [TextContent(type="text", text=text)]
 
             # Collapse list_item hits that share a list_id into one slot each.
             results = _group_list_item_results(results)
@@ -1188,6 +1247,8 @@ async def _search_documentation_impl(
                 result_text += f"Score: {score}\n\n"
 
                 formatted.append(TextContent(type="text", text=result_text))
+            if dropped:
+                formatted.append(TextContent(type="text", text=_access_note()))
             return formatted
 
         def _semantic_results(arm_limit: int = fetch_limit) -> list[dict]:
@@ -1538,7 +1599,7 @@ async def get_yaml_definition(arguments: dict) -> list[TextContent]:
 
         if not chunk:
             logger.info(f"   📄 get_yaml_definition: chunk not found")
-            return [TextContent(type="text", text=f"Chunk not found: {chunk_id}")]
+            return _not_found(f"Chunk not found: {chunk_id}", permitted)
 
         # Extract data. Milvus stores metadata as a JSON string and YAML content
         # as a JSON string, so parse both back before re-hydrating.
@@ -1712,7 +1773,7 @@ async def get_list_members(arguments: dict) -> list[TextContent]:
 
     members = _get_list_members(list_id)
     if not members:
-        return [TextContent(type="text", text=f"No list found for list_id={list_id!r}.")]
+        return _not_found(f"No list found for list_id={list_id!r}.", _permitted_sources())
 
     first_meta = members[0].get("metadata", {}) or {}
     breadcrumb = first_meta.get("breadcrumb_path", "")
@@ -1742,7 +1803,7 @@ async def get_table_members(arguments: dict) -> list[TextContent]:
         return [TextContent(type="text", text="Error: table_id must be a non-empty string.")]
     members = _get_table_members(table_id)
     if not members:
-        return [TextContent(type="text", text=f"No table found for table_id={table_id!r}.")]
+        return _not_found(f"No table found for table_id={table_id!r}.", _permitted_sources())
     first_meta = members[0].get("metadata", {}) or {}
     breadcrumb = first_meta.get("breadcrumb_path", "")
     lines = [*_source_lines(members[0], first_meta), ""]
@@ -1829,6 +1890,19 @@ def _permitted_sources() -> set | None:
     return None if decision is None else set(decision)
 
 
+def _not_found(text: str, permitted: set | None) -> list[TextContent]:
+    """A lookup's not-found answer, with the access note under a source policy.
+
+    The note goes in its own content block after *text*, so the not-found text
+    stays the same with and without a policy. A denied id and an id that does
+    not exist get the same answer.
+    """
+    answer = [TextContent(type="text", text=text)]
+    if _policy_hides_sources(permitted):
+        answer.append(TextContent(type="text", text=_access_note()))
+    return answer
+
+
 def _clause_candidates(clause: str) -> list[str]:
     """The clause itself, then its enclosing clauses (``5.4.1`` → ``5.4`` → ``5``).
 
@@ -1883,6 +1957,14 @@ _MEMBER_TYPES = {
 }
 
 
+class _SectionNotFound(str):
+    """A ``get_section`` answer that found no section the caller may read.
+
+    Other strings from the section lookup, such as a list of matching pages,
+    are answers and get no access note.
+    """
+
+
 def _chunk_section(chunk_id: str, allowed) -> dict | str:
     """The prose chunk *chunk_id* opens: the chunk itself, or for a list item or
     table row the chunk of the section it sits in. A message when there is none."""
@@ -1892,7 +1974,7 @@ def _chunk_section(chunk_id: str, allowed) -> dict | str:
     if kind == "prose":
         return _with_metadata(row)
     if kind not in _MEMBER_TYPES:
-        return not_found
+        return _SectionNotFound(not_found)
     member = _with_metadata(row)
     section = _fetch_prose(member["metadata"].get("parent_chunk_id"))
     if section is not None and section.get("source_name") == member.get("source_name"):
@@ -1949,7 +2031,9 @@ def _resolve_section(arguments: dict, permitted: set | None):
             if listing is not None:
                 return listing
     if not rows:
-        return f"No section found for clause_id={clause!r}" + (f" in source {source!r}." if source else ".")
+        return _SectionNotFound(
+            f"No section found for clause_id={clause!r}" + (f" in source {source!r}." if source else ".")
+        )
 
     pages = _page_groups(rows)
     if len(pages) > 1:
@@ -2239,8 +2323,10 @@ async def get_section(arguments: dict) -> list[TextContent]:
     try:
         permitted = _permitted_sources()
         if permitted is not None and not permitted:
-            return [TextContent(type="text", text="No section found.")]
+            return _not_found("No section found.", permitted)
         resolved = _resolve_section(arguments, permitted)
+        if isinstance(resolved, _SectionNotFound):
+            return _not_found(resolved, permitted)
         if isinstance(resolved, str):
             return [TextContent(type="text", text=resolved)]
         head, inner = resolved

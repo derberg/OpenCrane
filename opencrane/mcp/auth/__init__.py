@@ -15,6 +15,7 @@ from opencrane.mcp.auth.local_provider import (
 from opencrane.mcp.auth.oauth_verifier import JwtTokenVerifier, build_token_verifier
 from opencrane.mcp.auth.policies import AllowAllPolicy, ScopeSourcesPolicy, build_access_policy
 from opencrane.mcp.auth.runtime import (
+    current_access_hint,
     current_allowed_sources,
     current_scopes,
     get_access_policy,
@@ -34,6 +35,7 @@ __all__ = [
     "build_access_policy",
     "build_fastmcp_auth",
     "build_token_verifier",
+    "current_access_hint",
     "current_allowed_sources",
     "current_scopes",
     "get_access_policy",

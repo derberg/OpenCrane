@@ -11,7 +11,8 @@ ALLOWED_LOCAL_METHODS = frozenset({"token", "password"})
 # top level of the ``auth`` mapping marks it as one endpoint's config rather than
 # a map of named endpoints. Endpoint names must therefore avoid these words.
 _FLAT_AUTH_KEYS = frozenset(
-    {"type", "allow_anonymous", "scope_sources", "default_sources", "oidc", "local"}
+    {"type", "allow_anonymous", "scope_sources", "default_sources", "oidc", "local",
+     "access_hint"}
 )
 
 
@@ -98,6 +99,22 @@ class AuthConfig:
     local_method: str = "token"
     local_scopes: tuple[str, ...] = ()
     allow_anonymous: bool = False
+    # Text the tools add after the access note when a source policy may have
+    # hidden the answer, for example who grants access. Empty adds nothing.
+    access_hint: str = ""
+
+
+def _parse_access_hint(raw) -> str:
+    """Normalize ``access_hint`` (absent or a string) to a stripped string.
+
+    Raises:
+        AuthConfigError: If ``raw`` is set and is not a string.
+    """
+    if raw is None:
+        return ""
+    if not isinstance(raw, str):
+        raise AuthConfigError(f"access_hint must be a string, got {type(raw).__name__}")
+    return raw.strip()
 
 
 def parse_auth_config(data: dict, known_sources: set[str]) -> AuthConfig:
@@ -137,7 +154,7 @@ def parse_auth_endpoints(data: dict, known_sources: set[str]) -> dict[str, AuthC
     The ``""`` key denotes the root MCP endpoint (single-endpoint modes).
     Endpoint names must not collide with the reserved single-block keys
     (``type``, ``allow_anonymous``, ``scope_sources``, ``default_sources``,
-    ``oidc``, ``local``); such a name makes the block parse as flat instead.
+    ``oidc``, ``local``, ``access_hint``); such a name makes the block parse as flat instead.
 
     Raises:
         AuthConfigError: On any validation failure, including invalid endpoint
@@ -147,6 +164,19 @@ def parse_auth_endpoints(data: dict, known_sources: set[str]) -> dict[str, AuthC
     if not auth:
         return {"": AuthConfig()}
     if _FLAT_AUTH_KEYS & set(auth):
+        # A mapping under an unknown key is a misspelled key or a named endpoint.
+        # Reading the block as flat would drop it, and a dropped endpoint can
+        # leave an open root endpoint that serves every source, so stop instead.
+        unknown = sorted(
+            str(k) for k, v in auth.items() if k not in _FLAT_AUTH_KEYS and isinstance(v, dict)
+        )
+        if unknown:
+            flat = ", ".join(sorted(_FLAT_AUTH_KEYS & set(auth)))
+            raise AuthConfigError(
+                f"auth has single-endpoint keys ({flat}) and unknown keys ({', '.join(unknown)}). "
+                "Fix or remove a misspelled key. For named endpoints, move the "
+                "single-endpoint keys into each named endpoint"
+            )
         return {"": _parse_auth_entry(auth, known_sources)}
 
     endpoints: dict[str, AuthConfig] = {}
@@ -269,4 +299,5 @@ def _parse_auth_entry(auth: dict, known_sources: set[str]) -> AuthConfig:
         local_method=local_method,
         local_scopes=local_scopes,
         allow_anonymous=allow_anonymous,
+        access_hint=_parse_access_hint(auth.get("access_hint")),
     )

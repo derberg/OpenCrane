@@ -3,7 +3,7 @@
 Tests cover:
 - AllowAll (no scope_sources): source_names passed through unchanged.
 - ScopeSourcesPolicy constrains source_names to permitted sources.
-- Empty allowlist short-circuits to "No results found." and backend is never called.
+- Empty allowlist short-circuits to the access note and backend is never called.
 - current_scopes() returns () when get_access_token returns None.
 - Missing MAPPING_FILE treated as empty config (AllowAll); unparseable one fails closed.
 """
@@ -149,9 +149,9 @@ async def test_empty_allowlist_short_circuits_no_backend_call(tmp_path, monkeypa
             "limit": 1,
         })
 
-    # Short-circuit must return "No results found."
+    # Short-circuit must return the access note
     assert len(res) == 1
-    assert res[0].text == "No results found."
+    assert res[0].text == f"No results. {mcp_server.ACCESS_RESTRICTED_NOTE}"
     # SECURITY: backend must never have been called
     assert recording.calls == [], "backend must NOT be called when allowlist is empty"
 

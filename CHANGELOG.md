@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.0](https://github.com/derberg/OpenCrane/compare/v0.36.0...v0.37.0) (2026-12-09)
+
+
+### Features
+
+* list only the caller's sources and answer denied searches with an access note ([#115](https://github.com/derberg/OpenCrane/issues/115)) ([4b9b045](https://github.com/derberg/OpenCrane/commit/4b9b045839f92988704c0cef1b0e474f288c567d))
+
 ## [0.36.0](https://github.com/derberg/OpenCrane/compare/v0.35.0...v0.36.0) (2026-11-06)
 
 

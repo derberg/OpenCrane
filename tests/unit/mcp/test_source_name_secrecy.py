@@ -75,8 +75,31 @@ class TestAccessHintConfig:
             flat_key: "none",
             "public": {"type": "none", "default_sources": ["alpha"]},
         }}
-        with pytest.raises(AuthConfigError, match=r"mixes single-endpoint keys .* \['public'\]"):
+        with pytest.raises(AuthConfigError, match=r"unknown keys \['public'\]"):
             parse_auth_endpoints(data, set())
+
+    def test_misspelled_mapping_key_in_a_flat_block_is_rejected(self):
+        data = {"auth": {"type": "none", "scope_source": {"docs:all": ["alpha"]}}}
+        with pytest.raises(AuthConfigError, match=r"unknown keys \['scope_source'\]. Fix or remove"):
+            parse_auth_endpoints(data, set())
+
+    def test_flat_block_with_its_own_mapping_keys_still_parses(self):
+        data = {"auth": {
+            "type": "local",
+            "local": {"method": "token"},
+            "scope_sources": {"docs:all": ["alpha"]},
+            "unrelated": "a string is ignored as before",
+        }}
+        assert parse_auth_endpoints(data, set())[""].type == "local"
+
+    def test_access_hint_read_error_is_not_cached(self, tmp_path, monkeypatch):
+        path = tmp_path / "config.yaml"
+        path.write_text("auth: [unclosed\n", encoding="utf-8")
+        monkeypatch.setenv("MAPPING_FILE", str(path))
+        reset_auth_runtime()
+        assert current_access_hint() == ""
+        path.write_text("auth:\n  access_hint: Ask us.\n", encoding="utf-8")
+        assert current_access_hint() == "Ask us."
 
     @pytest.mark.parametrize("value", [42, ["a"], {"a": 1}])
     def test_non_string_is_rejected(self, value):
@@ -481,13 +504,22 @@ class FakeLookups:
             "p_priv": {"chunk_id": "p_priv", "source_name": "gtpc-gw", "chunk_type": "prose",
                        "content": "## 5 Clause\n\ntext", "metadata_json": "{}",
                        "clause_id": "5"},
+            "l_priv": {"chunk_id": "l_priv", "source_name": "gtpc-gw", "chunk_type": "list_item",
+                       "content": "secret item", "metadata_json": '{"position": 1}',
+                       "list_id": "Lpriv"},
+            "t_priv": {"chunk_id": "t_priv", "source_name": "gtpc-gw", "chunk_type": "table_row",
+                       "content": "secret row", "metadata_json": '{"row_index": 0}',
+                       "table_id": "Tpriv"},
         }
 
     def get_chunk(self, chunk_id):
         return self.rows.get(chunk_id)
 
     def query_by_field(self, field, value, chunk_type=None, limit=16384, source_names=None):
-        return []
+        return [
+            r for r in self.rows.values()
+            if r.get(field) == value and (source_names is None or r["source_name"] in source_names)
+        ]
 
     def query_by_values(self, field, values, chunk_type=None, limit=16384):
         return [r for r in self.rows.values() if r.get(field) in values]
@@ -531,6 +563,21 @@ class TestLookupAnswers:
         key = next(iter(denied))
         assert denied_texts[0].replace(str(denied[key]), "<id>") == \
             missing_texts[0].replace(str(missing[key]), "<id>")
+
+    @pytest.mark.parametrize("tool,args,text", [
+        ("get_list_members", {"list_id": "Lpriv"}, "secret item"),
+        ("get_table_members", {"table_id": "Tpriv"}, "secret row"),
+        ("get_section", {"chunk_id": "p_priv"}, "text"),
+    ])
+    @pytest.mark.anyio
+    async def test_the_denied_ids_exist_for_a_caller_who_may_read_them(
+        self, lookups, tmp_path, monkeypatch, tool, args, text
+    ):
+        """The denied answers above come from the source filter, not from missing rows."""
+        _config(tmp_path, monkeypatch)
+        set_allowed_sources(("gtpc-gw",))
+        result = _texts(await s.call_tool(tool, args))
+        assert len(result) == 1 and text in result[0]
 
     @pytest.mark.anyio
     async def test_section_with_no_permitted_sources_carries_the_note(self, lookups, tmp_path, monkeypatch):

@@ -692,7 +692,7 @@ def _caller_source_keys() -> list[str] | None:
 # never names a source, so a denied source and one that does not exist get the
 # same answer.
 ACCESS_RESTRICTED_NOTE = (
-    "Your account may not be allowed to read every documentation source, so a "
+    "You may not have access to every documentation source, so a "
     "missing topic can be an access restriction rather than missing documentation."
 )
 

@@ -295,7 +295,7 @@ On an endpoint with a source policy, the source names stay private to the caller
 - An empty answer does not read as missing documentation when the policy hides a source from the caller. Instead of `No results found.`, the tool answers with the following note:
 
   ```text
-  No results. Your account may not be allowed to read every documentation source, so a missing topic can be an access restriction rather than missing documentation.
+  No results. You may not have access to every documentation source, so a missing topic can be an access restriction rather than missing documentation.
   ```
 
 The note also follows the answer in the following cases:
@@ -478,7 +478,7 @@ For a `type: oauth` endpoint, OpenCrane publishes the protected-resource metadat
 
 The following rules and limits apply to named endpoints:
 
-- A missing `auth:` block still means a single endpoint at `/mcp`. So does a flat block with a top-level `type:` or any other single-block key, such as `scope_sources`. A single-block key next to a named endpoint stops OpenCrane at startup.
+- A missing `auth:` block still means a single endpoint at `/mcp`. So does a flat block with a top-level `type:` or any other single-block key, such as `scope_sources`. A single-block key next to a named endpoint stops OpenCrane at startup. So does a key that OpenCrane does not know and that holds a mapping, inside a flat block.
 - Endpoint names can contain letters, digits, `-`, and `_`. A name must not match a reserved single-block key. Otherwise, OpenCrane reads the block as a single flat endpoint. The reserved keys are the following:
   - `type`
   - `allow_anonymous`

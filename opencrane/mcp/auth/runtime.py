@@ -218,10 +218,11 @@ def current_access_hint() -> str:
             endpoints = parse_auth_endpoints(
                 load_mapping_data(mapping_file), set(_get_source_keys())
             )
-            _access_hints = {name: cfg.access_hint for name, cfg in endpoints.items()}
         except Exception as exc:
+            # Not cached, so the next answer reads config.yaml again.
             logger.error(f"Cannot read access_hint from config.yaml: {exc}")
-            _access_hints = {}
+            return ""
+        _access_hints = {name: cfg.access_hint for name, cfg in endpoints.items()}
     return _access_hints.get(_current_endpoint.get(), "")
 
 

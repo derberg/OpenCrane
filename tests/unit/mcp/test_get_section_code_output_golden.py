@@ -110,3 +110,15 @@ def test_code_block_with_header_keeps_only_the_fence():
         "metadata": {"language": "bash", "breadcrumb_path": "Page > Section", "code_caption": "Run this:"},
     }
     assert server._code_block_text(chunk) == "```bash\necho hi\n```"
+
+
+def test_code_block_under_a_heading_the_section_does_not_show_names_its_location():
+    # A heading with no text of its own has no prose chunk, so the section
+    # text does not show it. The code block then says where it sits.
+    chunk = {
+        "chunk_id": "c", "chunk_type": "code_snippet",
+        "content": "# Page > Section\n\n```bash\necho hi\n```",
+        "metadata": {"language": "bash", "breadcrumb_path": "Page > Section"},
+    }
+    assert server._code_block_text(chunk, {"Page"}) == "Location: Page > Section\n```bash\necho hi\n```"
+    assert server._code_block_text(chunk, {"Page", "Section"}) == "```bash\necho hi\n```"

@@ -2127,7 +2127,10 @@ def _format_section(
         lines.append(f"Parent Chunk ID: {meta['parent_chunk_id']}")
     if text is None:
         entries = [(_doc_order(r), str(r.get("content", ""))) for r in rows]
-        entries += [(order, block) for order, block, *_ in _member_blocks(list(members))]
+        titles = _heading_titles(rows)
+        if meta.get("heading_path"):
+            titles.add(meta["heading_path"].split(" > ")[-1])
+        entries += [(order, block) for order, block, *_ in _member_blocks(list(members), titles)]
         # A stable sort: without doc_order, the prose keeps its order and the lists, tables and code blocks follow.
         text = "\n\n".join(entry for _, entry in sorted(entries, key=lambda e: e[0]))
     return "\n".join(lines) + "\n\n" + text + "\n"
@@ -2210,26 +2213,33 @@ def _own_item_text(item: dict, breadcrumb: str) -> str:
     return "\n".join(lines[item["metadata"].get("depth", 0):]).lstrip("\n")
 
 
-def _code_block_text(chunk: dict) -> str:
+def _code_block_text(chunk: dict, titles: set[str] | None = None) -> str:
     """A code snippet chunk as its fenced code block.
 
     The chunker starts a code block with its ``# {breadcrumb}`` header and its
-    lead-in sentence when it has them. The section shows both already, so only
-    the fence is kept. A chunk without them holds the bare code, which gets a
-    fence here.
+    lead-in sentence when it has them. The section shows the lead-in already,
+    so it is dropped. The heading the code block sits under is shown as a
+    ``Location:`` line only when it is not among the headings of the text
+    around it (*titles*, when given), such as a heading with no text of its
+    own. A chunk without a header holds the bare code, which gets a fence
+    here.
     """
     content = str(chunk.get("content", ""))
     meta = chunk["metadata"]
-    if meta.get("breadcrumb_path") or meta.get("code_caption"):
+    breadcrumb = meta.get("breadcrumb_path")
+    if breadcrumb or meta.get("code_caption"):
         start = content.find("\n\n```")
         if start != -1:
-            return content[start + 2:]
+            content = content[start + 2:]
+            if titles is not None and breadcrumb and breadcrumb.split(" > ")[-1] not in titles:
+                return f"Location: {breadcrumb}\n{content}"
+            return content
     language = meta.get("language")
     fence = "```" + (language if language and language != "unknown" else "")
     return f"{fence}\n{content}\n```"
 
 
-def _format_member_block(key: tuple, items: list[dict]) -> str:
+def _format_member_block(key: tuple, items: list[dict], titles: set[str]) -> str:
     """A list as its items, a table as its rows, or a code block as its fence.
 
     A list or table gets a header with its location and shows up to
@@ -2237,7 +2247,7 @@ def _format_member_block(key: tuple, items: list[dict]) -> str:
     returns the rest.
     """
     if key[0] == "code":
-        return _code_block_text(items[0])
+        return _code_block_text(items[0], titles)
     meta = items[0]["metadata"]
     breadcrumb = meta.get("breadcrumb_path", "")
     shown = items[:_SECTION_MAX_BLOCK_MEMBERS]
@@ -2274,7 +2284,7 @@ def _format_member_block(key: tuple, items: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _member_blocks(members: list[dict]) -> list[tuple[int, str, int, int]]:
+def _member_blocks(members: list[dict], titles: set[str]) -> list[tuple[int, str, int, int]]:
     """Group list items and table rows into lists and tables.
 
     One ``(doc_order, text, chunks shown, chunks)`` entry per list, table or
@@ -2290,7 +2300,7 @@ def _member_blocks(members: list[dict]) -> list[tuple[int, str, int, int]]:
     for m in ordered:
         groups.setdefault(_member_block_key(m, by_id), []).append(m)
     return [
-        (_doc_order(items[0]), _format_member_block(key, items), min(len(items), _SECTION_MAX_BLOCK_MEMBERS), len(items))
+        (_doc_order(items[0]), _format_member_block(key, items, titles), min(len(items), _SECTION_MAX_BLOCK_MEMBERS), len(items))
         for key, items in groups.items()
     ]
 
@@ -2402,7 +2412,7 @@ async def get_section(arguments: dict) -> list[TextContent]:
             parts = [_format_section(section, members=[m for m in members if own(m)])]
             rest = [m for m in members if not own(m)]
             if subsections or rest:
-                parts.append(_format_subsections(subsections, include, _member_blocks(rest)))
+                parts.append(_format_subsections(subsections, include, _member_blocks(rest, _heading_titles(section + subsections))))
 
         try:
             count = int(arguments.get("neighbors") or 0)

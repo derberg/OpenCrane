@@ -141,8 +141,9 @@ def _push_heading(stack: list, level: int, title: str, owner: str) -> None:
     stack.append((level, title, owner))
 
 
-# Chunk types that get a ``doc_order`` (and, for lists and tables, a section).
-_ORDERED_CHUNK_TYPES = ("prose", "list_item", "table_row")
+# Chunk types that get a ``doc_order`` (and, for lists, tables and code
+# blocks, a section).
+_ORDERED_CHUNK_TYPES = ("prose", "list_item", "table_row", "code_snippet")
 
 
 def _member_parent(stack: list, breadcrumb: str) -> str | None:
@@ -199,19 +200,22 @@ def _annotate_prose_navigation(chunks, config) -> None:
     - ``prev_chunk_id`` / ``next_chunk_id``: the adjacent prose chunks of the
       same page (``None`` at the page edges).
 
-    ``list_item`` and ``table_row`` chunks get a ``parent_chunk_id`` too: the
-    chunk holding the heading of the section the list or table sits in, or of
+    ``list_item``, ``table_row`` and ``code_snippet`` chunks get a
+    ``parent_chunk_id`` too: the chunk holding the heading of the section the
+    list, table or code block sits in, or of
     the nearest enclosing section when that heading has no chunk (see
     :func:`_member_parent`). When no section above it has a chunk, it is the
     prose chunk right before it on the page, or, for a list or table above the
     first prose chunk of the page, that first prose chunk. So get_section on
     the chunk shows the list or table next to the text around it. It stays
-    ``None`` only on a page without prose chunks. The headings dropped right
+    ``None`` only on a page without prose chunks. A code block gets one only
+    when a prose chunk of its page comes before it. The headings dropped right
     before a list or table come with its first item (``_preceding_headings``),
     so they update the heading stack and an H1 among them starts a new page.
-    Prose, list item and table row chunks all get a ``doc_order``: their order
-    in the document, counted from 1 again whenever ``source_url`` changes, so
-    get_section can place lists and tables between the prose of a section.
+    Prose, list item, table row and code snippet chunks all get a
+    ``doc_order``: their order in the document, counted from 1 again whenever
+    ``source_url`` changes, so get_section can place lists, tables and code
+    blocks between the prose of a section.
 
     Headings in chunks from a declared content block (``chunk._in_block``)
     count for the block only: after the block, the heading stack is the one
@@ -240,6 +244,11 @@ def _annotate_prose_navigation(chunks, config) -> None:
             continue
         metadata = chunk.metadata
         url = metadata.get("source_url")
+        if chunk.chunk_type == "code_snippet" and url != page:
+            # A code block links only into the page its prose has opened, so
+            # it never starts a page. One above the first prose chunk of its
+            # page stays unlinked.
+            continue
         if url != order_url:
             order_url, order = url, 0
         order += 1

@@ -233,16 +233,16 @@ get_table_members(table_id="{TABLE_ID}")
 
 ### `get_section`
 
-The `get_section` tool returns a whole section, for example when a search result is cut off. The section text includes the lists and tables of the section, in the order of the page. The tool is available only when the prose chunks have [navigation metadata](../opencrane/mcp/metadata-schema.md#prose-navigation-metadata).
+The `get_section` tool returns a whole section, for example when a search result is cut off. The section text includes the lists, tables, and code blocks of the section, in the order of the page. The tool is available only when the prose chunks have [navigation metadata](../opencrane/mcp/metadata-schema.md#prose-navigation-metadata).
 
 The following table lists the parameters of `get_section`. Pass **chunk_id** or **clause_id**:
 
 | Parameter | Type | Required | Description | Default value |
 |---|---|---|---|---|
-| **chunk_id** | string | No | The chunk ID of a search result. For a `list_item` or `table_row` result, the tool returns the section that the list or table sits in. It overrides **clause_id**. | none |
+| **chunk_id** | string | No | The chunk ID of a search result. For a `list_item`, `table_row`, or `code_snippet` result, the tool returns the section that the list, table, or code block sits in. It overrides **clause_id**. | none |
 | **clause_id** | string | No | The clause number from the section heading, for example `5.4.1.2a` or `Annex C`. | none |
 | **source** | string | No | Limits a **clause_id** lookup to pages whose source name, page URL, or page title contains this text. The match ignores case. | none |
-| **include_subsections** | boolean | No | Returns the full text of the sub-sections, with their lists and tables, instead of a list of the direct sub-sections. The tool shows up to 50 chunks of sub-sections, and each list item and table row counts as one chunk. | `false` |
+| **include_subsections** | boolean | No | Returns the full text of the sub-sections, with their lists, tables, and code blocks, instead of a list of the direct sub-sections. The tool shows up to 50 chunks of sub-sections, and each list item, table row, and code block counts as one chunk. | `false` |
 | **neighbors** | integer | No | The number of sections on the same page, from `0` to `5`, to add before and after the section. | `0` |
 
 The following example opens a clause:
@@ -265,7 +265,9 @@ Location: Gateway operations > Upgrade the gateway
 
 The tool shows up to 50 items of a list and 50 rows of a table. For a longer list or table, the last line names the call that returns all of it, for example `get_table_members(table_id="{TABLE_ID}")`.
 
-The chunker records where each list and table sits on the page, in the `parent_chunk_id` and `doc_order` fields. A heading followed only by a list has no prose chunk of its own, so its list belongs to the enclosing section. With **include_subsections**, the tool shows that list with the sub-sections, where it sits on the page. When no section above a list or table has a prose chunk, the list or table belongs to the prose chunk right before it. A list or table above the first prose chunk of a page belongs to that chunk, and the tool shows it above the text. An index made before OpenCrane recorded these fields returns sections without their lists and tables. To add the fields, run `opencrane chunk`, `opencrane embed`, and `opencrane index` again.
+The tool shows a code block as its fenced block, right after the sentence that introduces it on the page.
+
+The chunker records where each list and table sits on the page, in the `parent_chunk_id` and `doc_order` fields. A heading followed only by a list has no prose chunk of its own, so its list belongs to the enclosing section. With **include_subsections**, the tool shows that list with the sub-sections, where it sits on the page. When no section above a list or table has a prose chunk, the list or table belongs to the prose chunk right before it. A list or table above the first prose chunk of a page belongs to that chunk, and the tool shows it above the text. The chunker records the same fields for each code block. A code block above the first prose chunk of its page has no section. An index made before OpenCrane recorded these fields returns sections without their lists, tables, or code blocks. To add the fields, run `opencrane chunk`, `opencrane embed`, and `opencrane index` again.
 
 ### `health`
 

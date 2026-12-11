@@ -1,0 +1,155 @@
+[
+  {
+    "chunk_id": "page-intro",
+    "chunk_type": "prose",
+    "content": "# Install the agent\n\nThe agent runs on every node.",
+    "line_start": null,
+    "metadata": {
+      "breadcrumb_path": "Install the agent",
+      "doc_order": 1,
+      "heading_path": "Install the agent",
+      "next_chunk_id": "kubeconfig",
+      "parent_chunk_id": null,
+      "position": 1,
+      "prev_chunk_id": null,
+      "source_url": "https://docs.example.com/agent/install"
+    },
+    "source_file": "agent/install.md",
+    "source_name": "agent-docs",
+    "token_count": 12
+  },
+  {
+    "chunk_id": "kubeconfig",
+    "chunk_type": "prose",
+    "content": "## Set the kubeconfig\n\nPoint the CLI to your cluster first, for example:",
+    "line_start": null,
+    "metadata": {
+      "breadcrumb_path": "Install the agent > Set the kubeconfig",
+      "doc_order": 2,
+      "heading_path": "Install the agent > Set the kubeconfig",
+      "next_chunk_id": "kubeconfig-2",
+      "parent_chunk_id": "page-intro",
+      "position": 2,
+      "prev_chunk_id": "page-intro",
+      "section_anchor": "set-the-kubeconfig",
+      "source_url": "https://docs.example.com/agent/install"
+    },
+    "source_file": "agent/install.md",
+    "source_name": "agent-docs",
+    "token_count": 17
+  },
+  {
+    "chunk_id": "kubeconfig-code",
+    "chunk_type": "code_snippet",
+    "content": "# Install the agent > Set the kubeconfig\nPoint the CLI to your cluster first, for example:\n\n```bash\nexport KUBECONFIG={PATH_TO_KUBECONFIG_FILE}\n```",
+    "line_start": null,
+    "metadata": {
+      "breadcrumb_path": "Install the agent > Set the kubeconfig",
+      "code_caption": "Point the CLI to your cluster first, for example:",
+      "doc_order": 3,
+      "is_complete": true,
+      "language": "bash",
+      "parent_chunk_id": "kubeconfig",
+      "source_url": "https://docs.example.com/agent/install"
+    },
+    "source_file": "agent/install.md",
+    "source_name": "agent-docs",
+    "token_count": 37
+  },
+  {
+    "chunk_id": "kubeconfig-2",
+    "chunk_type": "prose",
+    "content": "Then check the connection.",
+    "line_start": null,
+    "metadata": {
+      "breadcrumb_path": "Install the agent",
+      "doc_order": 4,
+      "heading_path": "Install the agent > Set the kubeconfig",
+      "next_chunk_id": "version",
+      "parent_chunk_id": "page-intro",
+      "position": 3,
+      "prev_chunk_id": "kubeconfig",
+      "source_url": "https://docs.example.com/agent/install"
+    },
+    "source_file": "agent/install.md",
+    "source_name": "agent-docs",
+    "token_count": 5
+  },
+  {
+    "chunk_id": "version",
+    "chunk_type": "prose",
+    "content": "### Check the version\n\nRun the following command:",
+    "line_start": null,
+    "metadata": {
+      "breadcrumb_path": "Install the agent > Check the version",
+      "doc_order": 5,
+      "heading_path": "Install the agent > Set the kubeconfig > Check the version",
+      "next_chunk_id": "version-2",
+      "parent_chunk_id": "kubeconfig",
+      "position": 4,
+      "prev_chunk_id": "kubeconfig-2",
+      "section_anchor": "check-the-version",
+      "source_url": "https://docs.example.com/agent/install"
+    },
+    "source_file": "agent/install.md",
+    "source_name": "agent-docs",
+    "token_count": 10
+  },
+  {
+    "chunk_id": "version-code",
+    "chunk_type": "code_snippet",
+    "content": "# Install the agent > Set the kubeconfig > Check the version\nRun the following command:\n\n```bash\nagent version\n```",
+    "line_start": null,
+    "metadata": {
+      "breadcrumb_path": "Install the agent > Set the kubeconfig > Check the version",
+      "code_caption": "Run the following command:",
+      "doc_order": 6,
+      "is_complete": true,
+      "language": "bash",
+      "parent_chunk_id": "version",
+      "source_url": "https://docs.example.com/agent/install"
+    },
+    "source_file": "agent/install.md",
+    "source_name": "agent-docs",
+    "token_count": 26
+  },
+  {
+    "chunk_id": "version-2",
+    "chunk_type": "prose",
+    "content": "The command prints the version.",
+    "line_start": null,
+    "metadata": {
+      "breadcrumb_path": "Install the agent",
+      "doc_order": 7,
+      "heading_path": "Install the agent > Set the kubeconfig > Check the version",
+      "next_chunk_id": "remove",
+      "parent_chunk_id": "kubeconfig",
+      "position": 5,
+      "prev_chunk_id": "version",
+      "source_url": "https://docs.example.com/agent/install"
+    },
+    "source_file": "agent/install.md",
+    "source_name": "agent-docs",
+    "token_count": 6
+  },
+  {
+    "chunk_id": "remove",
+    "chunk_type": "prose",
+    "content": "## Remove the agent\n\nDelete the namespace.",
+    "line_start": null,
+    "metadata": {
+      "breadcrumb_path": "Install the agent > Remove the agent",
+      "doc_order": 8,
+      "heading_path": "Install the agent > Remove the agent",
+      "next_chunk_id": null,
+      "parent_chunk_id": "page-intro",
+      "position": 6,
+      "prev_chunk_id": "version-2",
+      "section_anchor": "remove-the-agent",
+      "source_url": "https://docs.example.com/agent/install"
+    },
+    "source_file": "agent/install.md",
+    "source_name": "agent-docs",
+    "token_count": 9
+  }
+]

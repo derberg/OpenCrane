@@ -41,7 +41,7 @@ def test_code_blocks_link_to_their_section_and_count_doc_order():
     assert meta["b"]["parent_chunk_id"] == "top"
 
 
-def test_code_block_before_the_first_prose_of_its_page_stays_unlinked():
+def test_code_block_before_the_first_prose_of_its_page_links_to_it():
     chunks = [
         _prose("top", "# Page\n\nIntro."),
         _code("next-page-code", "Other", url="https://d/b"),
@@ -50,9 +50,25 @@ def test_code_block_before_the_first_prose_of_its_page_stays_unlinked():
     _annotate_prose_navigation(chunks, OpenCraneConfig())
     meta = {c.chunk_id: c.metadata for c in chunks}
 
-    assert "parent_chunk_id" not in meta["next-page-code"]
-    assert "doc_order" not in meta["next-page-code"]
-    assert meta["other"]["doc_order"] == 1
+    assert meta["next-page-code"]["parent_chunk_id"] == "other"
+    assert meta["next-page-code"]["doc_order"] == 1
+    assert meta["other"]["doc_order"] == 2
+
+
+def test_code_block_opening_a_page_that_shares_its_url_links_into_that_page():
+    code = _code("two-code", "Two")
+    code._preceding_headings = ["# Two"]
+    chunks = [
+        _prose("one", "# One\n\nIntro."),
+        _prose("one-b", "## B\n\nText of B."),
+        code,
+        _prose("two", "Intro of two."),
+    ]
+    _annotate_prose_navigation(chunks, OpenCraneConfig())
+    meta = {c.chunk_id: c.metadata for c in chunks}
+
+    assert meta["two-code"]["parent_chunk_id"] == "two"
+    assert meta["two"]["heading_path"] == "Two"
 
 
 def test_chunking_the_fixture_page_links_each_code_block(tmp_path, monkeypatch):

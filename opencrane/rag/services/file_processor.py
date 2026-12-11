@@ -29,7 +29,7 @@ from opencrane.shared.models.chunk import (
 logger = logging.getLogger(__name__)
 
 # Chunk types whose headings the chunker's prose navigation pass reads.
-_NAVIGATED_TYPES = ("prose", "list_item", "table_row")
+_NAVIGATED_TYPES = ("prose", "list_item", "table_row", "code_snippet")
 
 # How deep chunk_text calls may nest. Deeper text is chunked without block
 # routing, so a strategy that sends its whole block back cannot loop forever.
@@ -353,8 +353,8 @@ class FileProcessor:
                 if node_chunks:
                     winner = strategy
                     break  # First matching strategy wins
-            # The navigation pass reads headings from prose, list and table
-            # chunks only, so the headings go with the first of those.
+            # The navigation pass reads headings from prose, list, table and
+            # code chunks only, so the headings go with the first of those.
             first = next((c for c in chunks[first_new:] if c.chunk_type in _NAVIGATED_TYPES), None)
             if first is not None:
                 if tag:

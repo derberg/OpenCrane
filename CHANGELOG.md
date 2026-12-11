@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.1](https://github.com/derberg/OpenCrane/compare/v0.37.0...v0.37.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* return the code blocks of a section from get_section ([#118](https://github.com/derberg/OpenCrane/issues/118)) ([3dc74fc](https://github.com/derberg/OpenCrane/commit/3dc74fce550b4d4e27ed530acfb2f5e204e4833c))
+
 ## [0.37.0](https://github.com/derberg/OpenCrane/compare/v0.36.0...v0.37.0) (2026-12-09)
 
 

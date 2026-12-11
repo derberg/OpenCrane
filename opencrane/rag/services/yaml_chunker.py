@@ -187,6 +187,9 @@ class YamlChunkingStrategy(ProcessingStrategy):
 
         candidate_source_url = getattr(node, 'source_url', None)
         base_source_url = candidate_source_url if isinstance(candidate_source_url, str) else None
+        # The headings above the YAML block, so the chunk records the section it sits in.
+        ancestry = getattr(node, 'heading_ancestry', None)
+        breadcrumb = " > ".join(title for _, title in ancestry) if isinstance(ancestry, list) else ""
 
         text = node.text.strip()
         
@@ -222,7 +225,7 @@ class YamlChunkingStrategy(ProcessingStrategy):
                 chunks.extend(tree_chunks)
             else:
                 # Fall back to legacy processing
-                doc_chunks = self._process_yaml_doc(doc, source_file, config, base_source_url)
+                doc_chunks = self._process_yaml_doc(doc, source_file, config, base_source_url, breadcrumb)
                 chunks.extend(doc_chunks)
 
         return chunks
@@ -254,7 +257,10 @@ class YamlChunkingStrategy(ProcessingStrategy):
                 return walker.walk()
         return []  # No walker matched
 
-    def _process_yaml_doc(self, doc: Dict[str, Any], source_file: Path, config, base_source_url: str | None = None) -> List[Chunk]:
+    def _process_yaml_doc(
+        self, doc: Dict[str, Any], source_file: Path, config, base_source_url: str | None = None,
+        breadcrumb: str = "",
+    ) -> List[Chunk]:
         """Process a single YAML document (legacy fallback for non-CRD/OpenAPI).
         
         Args:
@@ -272,6 +278,8 @@ class YamlChunkingStrategy(ProcessingStrategy):
         source_url = base_source_url or self._extract_source_url(text)
         if source_url:
             metadata["source_url"] = source_url
+        if breadcrumb:
+            metadata["breadcrumb_path"] = breadcrumb
         
         # Check if this looks like a CRD (but not a full K8s CRD definition)
         identity = extract_crd_identity(doc)

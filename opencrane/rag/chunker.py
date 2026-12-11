@@ -141,9 +141,12 @@ def _push_heading(stack: list, level: int, title: str, owner: str) -> None:
     stack.append((level, title, owner))
 
 
-# Chunk types that get a ``doc_order`` (and, for lists, tables and code
-# blocks, a section).
-_ORDERED_CHUNK_TYPES = ("prose", "list_item", "table_row", "code_snippet")
+# Chunk types that get a ``doc_order`` (and, for lists, tables, code blocks
+# and YAML blocks, a section).
+_ORDERED_CHUNK_TYPES = ("prose", "list_item", "table_row", "code_snippet", "yaml_content")
+
+# Code and YAML blocks. One without a page URL gets no section and no doc_order.
+_CODE_CHUNK_TYPES = ("code_snippet", "yaml_content")
 
 
 def _member_parent(stack: list, breadcrumb: str) -> str | None:
@@ -200,22 +203,22 @@ def _annotate_prose_navigation(chunks, config) -> None:
     - ``prev_chunk_id`` / ``next_chunk_id``: the adjacent prose chunks of the
       same page (``None`` at the page edges).
 
-    ``list_item``, ``table_row`` and ``code_snippet`` chunks get a
-    ``parent_chunk_id`` too: the chunk holding the heading of the section the
-    list, table or code block sits in, or of
+    ``list_item``, ``table_row``, ``code_snippet`` and ``yaml_content`` chunks
+    get a ``parent_chunk_id`` too: the chunk holding the heading of the section
+    the list, table, code block or YAML block sits in, or of
     the nearest enclosing section when that heading has no chunk (see
     :func:`_member_parent`). When no section above it has a chunk, it is the
-    prose chunk right before it on the page, or, for a list, table or code
-    block above the first prose chunk of the page, that first prose chunk. So
-    get_section on the chunk shows the list, table or code block next to the
-    text around it. It stays ``None`` only on a page without prose chunks. The
-    headings dropped right before a list, table or code block come with its
-    first chunk (``_preceding_headings``), so they update the heading stack and
-    an H1 among them starts a new page.
-    Prose, list item, table row and code snippet chunks all get a
-    ``doc_order``: their order in the document, counted from 1 again whenever
-    ``source_url`` changes, so get_section can place lists, tables and code
-    blocks between the prose of a section.
+    prose chunk right before it on the page, or, for a list, table, code
+    block or YAML block above the first prose chunk of the page, that first
+    prose chunk. So get_section on the chunk shows the list, table or block
+    next to the text around it. It stays ``None`` only on a page without prose
+    chunks. The headings dropped right before a list, table, code block or
+    YAML block come with its first chunk (``_preceding_headings``), so they
+    update the heading stack and an H1 among them starts a new page.
+    Prose, list item, table row, code snippet and YAML content chunks all get
+    a ``doc_order``: their order in the document, counted from 1 again
+    whenever ``source_url`` changes, so get_section can place lists, tables,
+    code blocks and YAML blocks between the prose of a section.
 
     Headings in chunks from a declared content block (``chunk._in_block``)
     count for the block only: after the block, the heading stack is the one
@@ -232,8 +235,8 @@ def _annotate_prose_navigation(chunks, config) -> None:
     position = 0
     order_url = object()
     order = 0
-    # Lists, tables and code blocks above the first prose chunk of the page,
-    # which they link to.
+    # Lists, tables, code blocks and YAML blocks above the first prose chunk
+    # of the page, which they link to.
     waiting: list = []
     # The heading stack from before a run of chunks from a declared block. The
     # block's headings count for the block only, so the stack goes back to
@@ -245,10 +248,10 @@ def _annotate_prose_navigation(chunks, config) -> None:
             continue
         metadata = chunk.metadata
         url = metadata.get("source_url")
-        # A code block without a page URL cannot say which page it is on. It
-        # gets no section and no doc_order, and it does not start a page, but
-        # the headings it carries still count.
-        unplaced = chunk.chunk_type == "code_snippet" and not url
+        # A code or YAML block without a page URL cannot say which page it is
+        # on. It gets no section and no doc_order, and it does not start a
+        # page, but the headings it carries still count.
+        unplaced = chunk.chunk_type in _CODE_CHUNK_TYPES and not url
         if unplaced:
             url = page
         else:

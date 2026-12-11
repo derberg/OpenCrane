@@ -1,0 +1,15 @@
+Section: Install the agent > Set the kubeconfig > Check the version
+Source: https://docs.example.com/agent/install#check-the-version
+Source Name: agent-docs
+Chunk ID: version (continued in version-2)
+Parent Chunk ID: kubeconfig
+
+### Check the version
+
+Run the following command:
+
+```bash
+agent version
+```
+
+The command prints the version.

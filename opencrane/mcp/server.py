@@ -906,13 +906,13 @@ GET_METADATA_SCHEMA_TOOL_SCHEMA = {
     "required": []
 }
 
-GET_SECTION_TOOL_DESCRIPTION = "Read a whole documentation section by chunk_id or by clause number. Use search_docs to find information. Use get_section when a search result is cut off, when the question names a clause such as '5.4.1.2a' or 'Annex C', or when you need the sub-sections or the sections before and after a result. Returns the section text with its lists and tables in page order, its heading path, and a list of its direct sub-sections."
+GET_SECTION_TOOL_DESCRIPTION = "Read a whole documentation section by chunk_id or by clause number. Use search_docs to find information. Use get_section when a search result is cut off, when the question names a clause such as '5.4.1.2a' or 'Annex C', or when you need the sub-sections or the sections before and after a result. Returns the section text with its lists, tables, and code blocks in page order, its heading path, and a list of its direct sub-sections."
 GET_SECTION_TOOL_SCHEMA = {
     "type": "object",
     "properties": {
         "chunk_id": {
             "type": "string",
-            "description": "Chunk ID from search results (the 'Chunk ID:' field) of a prose chunk, a list item, or a table row. A list item or table row opens the section it sits in. Overrides clause_id"
+            "description": "Chunk ID from search results (the 'Chunk ID:' field) of a prose chunk, a list item, a table row, or a code snippet. A list item, table row, or code snippet opens the section it sits in. Overrides clause_id"
         },
         "clause_id": {
             "type": "string",
@@ -924,7 +924,7 @@ GET_SECTION_TOOL_SCHEMA = {
         },
         "include_subsections": {
             "type": "boolean",
-            "description": "Returns the full text of all nested sub-sections, with their lists and tables, instead of a list of the direct sub-sections.",
+            "description": "Returns the full text of all nested sub-sections, with their lists, tables, and code blocks, instead of a list of the direct sub-sections.",
             "default": False
         },
         "neighbors": {
@@ -1956,6 +1956,10 @@ _MEMBER_TYPES = {
     "table_row": ("table", "get_table_members", "table_id"),
 }
 
+# Chunks that get_section shows inside the section they sit in: list items,
+# table rows, and code blocks.
+_SECTION_BLOCK_TYPES = (*_MEMBER_TYPES, "code_snippet")
+
 
 class _SectionNotFound(str):
     """A ``get_section`` answer that found no section the caller may read.
@@ -1966,19 +1970,24 @@ class _SectionNotFound(str):
 
 
 def _chunk_section(chunk_id: str, allowed) -> dict | str:
-    """The prose chunk *chunk_id* opens: the chunk itself, or for a list item or
-    table row the chunk of the section it sits in. A message when there is none."""
+    """The prose chunk *chunk_id* opens: the chunk itself, or for a list item,
+    table row or code block the chunk of the section it sits in. A message when
+    there is none."""
     not_found = f"No prose section found for chunk_id={chunk_id!r}."
     row = get_milvus_service().get_chunk(chunk_id)
     kind = row.get("chunk_type") if row and allowed(row) else None
     if kind == "prose":
         return _with_metadata(row)
-    if kind not in _MEMBER_TYPES:
+    if kind not in _SECTION_BLOCK_TYPES:
         return _SectionNotFound(not_found)
     member = _with_metadata(row)
     section = _fetch_prose(member["metadata"].get("parent_chunk_id"))
     if section is not None and section.get("source_name") == member.get("source_name"):
         return section
+    if kind not in _MEMBER_TYPES:
+        # A code block above the first prose chunk of its page, or from an
+        # index built before code blocks were linked to their sections.
+        return _SectionNotFound(not_found)
     # Indexes from before lists and tables were linked to their sections.
     noun, tool, field = _MEMBER_TYPES[kind]
     return (
@@ -2100,7 +2109,7 @@ def _section_source(row: dict) -> str:
 def _format_section(
     rows: list[dict], text: str | None = None, clause: str | None = None, members: list[dict] = (),
 ) -> str:
-    """Render a section (head + continuation chunks, with its lists and tables) under its location header."""
+    """Render a section (head + continuation chunks, with its lists, tables and code blocks) under its location header."""
     head = rows[0]
     meta = head["metadata"]
     clause = clause or meta.get("clause_id")
@@ -2118,18 +2127,21 @@ def _format_section(
         lines.append(f"Parent Chunk ID: {meta['parent_chunk_id']}")
     if text is None:
         entries = [(_doc_order(r), str(r.get("content", ""))) for r in rows]
-        entries += [(order, block) for order, block, *_ in _member_blocks(list(members))]
-        # A stable sort: without doc_order, the prose keeps its order and the lists and tables follow.
+        titles = _heading_titles(rows)
+        if meta.get("heading_path"):
+            titles.add(meta["heading_path"].split(" > ")[-1])
+        entries += [(order, block) for order, block, *_ in _member_blocks(list(members), titles)]
+        # A stable sort: without doc_order, the prose keeps its order and the lists, tables and code blocks follow.
         text = "\n\n".join(entry for _, entry in sorted(entries, key=lambda e: e[0]))
     return "\n".join(lines) + "\n\n" + text + "\n"
 
 
 def _section_tree(section: list[dict], recursive: bool) -> tuple[list[dict], list[dict]]:
-    """Chunks below *section* via ``parent_chunk_id``: ``(prose, lists_and_tables)``.
+    """Chunks below *section* via ``parent_chunk_id``: ``(prose, blocks)``.
 
-    The prose chunks are the sub-sections, in document order. The list item and
-    table row chunks are those of *section* and, when *recursive*, of all its
-    sub-sections.
+    The prose chunks are the sub-sections, in document order. The list item,
+    table row and code snippet chunks are those of *section* and, when
+    *recursive*, of all its sub-sections.
     """
     seen = {r["chunk_id"] for r in section}
     frontier = list(seen)
@@ -2139,7 +2151,7 @@ def _section_tree(section: list[dict], recursive: bool) -> tuple[list[dict], lis
         found = get_milvus_service().query_by_values("parent_chunk_id", frontier)
         children = []
         for r in map(_with_metadata, found):
-            if r.get("chunk_type") in _MEMBER_TYPES:
+            if r.get("chunk_type") in _SECTION_BLOCK_TYPES:
                 members.append(r)
             elif r.get("chunk_type") == "prose" and r["chunk_id"] not in seen:
                 children.append(r)
@@ -2166,8 +2178,10 @@ def _heading_titles(section: list[dict]) -> set[str]:
 
 
 def _member_block_key(member: dict, by_id: dict) -> tuple:
-    """The list or table *member* belongs to; a nested list joins its top-level list."""
+    """The list, table or code block *member* belongs to; a nested list joins its top-level list."""
     meta = member["metadata"]
+    if member["chunk_type"] == "code_snippet":
+        return ("code", member["chunk_id"])
     if member["chunk_type"] == "table_row":
         return ("table", meta.get("table_id"))
     root = member
@@ -2199,12 +2213,41 @@ def _own_item_text(item: dict, breadcrumb: str) -> str:
     return "\n".join(lines[item["metadata"].get("depth", 0):]).lstrip("\n")
 
 
-def _format_member_block(key: tuple, items: list[dict]) -> str:
-    """A list as its items or a table as its rows, under a header with its location.
+def _code_block_text(chunk: dict, titles: set[str] | None = None) -> str:
+    """A code snippet chunk as its fenced code block.
 
-    Shows up to ``_SECTION_MAX_BLOCK_MEMBERS`` items or rows, then names the
-    tool that returns the rest.
+    The chunker starts a code block with its ``# {breadcrumb}`` header and its
+    lead-in sentence when it has them. The section shows the lead-in already,
+    so it is dropped. The heading the code block sits under is shown as a
+    ``Location:`` line only when it is not among the headings of the text
+    around it (*titles*, when given), such as a heading with no text of its
+    own. A chunk without a header holds the bare code, which gets a fence
+    here.
     """
+    content = str(chunk.get("content", ""))
+    meta = chunk["metadata"]
+    breadcrumb = meta.get("breadcrumb_path")
+    if breadcrumb or meta.get("code_caption"):
+        start = content.find("\n\n```")
+        if start != -1:
+            content = content[start + 2:]
+            if titles is not None and breadcrumb and breadcrumb.split(" > ")[-1] not in titles:
+                return f"Location: {breadcrumb}\n{content}"
+            return content
+    language = meta.get("language")
+    fence = "```" + (language if language and language != "unknown" else "")
+    return f"{fence}\n{content}\n```"
+
+
+def _format_member_block(key: tuple, items: list[dict], titles: set[str]) -> str:
+    """A list as its items, a table as its rows, or a code block as its fence.
+
+    A list or table gets a header with its location and shows up to
+    ``_SECTION_MAX_BLOCK_MEMBERS`` items or rows, then names the tool that
+    returns the rest.
+    """
+    if key[0] == "code":
+        return _code_block_text(items[0], titles)
     meta = items[0]["metadata"]
     breadcrumb = meta.get("breadcrumb_path", "")
     shown = items[:_SECTION_MAX_BLOCK_MEMBERS]
@@ -2241,10 +2284,11 @@ def _format_member_block(key: tuple, items: list[dict]) -> str:
     return "\n".join(lines)
 
 
-def _member_blocks(members: list[dict]) -> list[tuple[int, str, int, int]]:
+def _member_blocks(members: list[dict], titles: set[str]) -> list[tuple[int, str, int, int]]:
     """Group list items and table rows into lists and tables.
 
-    One ``(doc_order, text, chunks shown, chunks)`` entry per list or table.
+    One ``(doc_order, text, chunks shown, chunks)`` entry per list, table or
+    code block.
     """
     by_id = {m["chunk_id"]: m for m in members}
     groups: dict = {}
@@ -2256,7 +2300,7 @@ def _member_blocks(members: list[dict]) -> list[tuple[int, str, int, int]]:
     for m in ordered:
         groups.setdefault(_member_block_key(m, by_id), []).append(m)
     return [
-        (_doc_order(items[0]), _format_member_block(key, items), min(len(items), _SECTION_MAX_BLOCK_MEMBERS), len(items))
+        (_doc_order(items[0]), _format_member_block(key, items, titles), min(len(items), _SECTION_MAX_BLOCK_MEMBERS), len(items))
         for key, items in groups.items()
     ]
 
@@ -2314,7 +2358,7 @@ def _neighbor_sections(section: list[dict], count: int) -> tuple[list, list]:
 
 
 async def get_section(arguments: dict) -> list[TextContent]:
-    """Return a section (by chunk_id or clause id) with its lists and tables, optional sub-sections and neighbours."""
+    """Return a section (by chunk_id or clause id) with its lists, tables and code blocks, optional sub-sections and neighbours."""
     arguments = arguments or {}
     logger.info(
         f"   📑 get_section: chunk_id={arguments.get('chunk_id')!r} "
@@ -2354,8 +2398,8 @@ async def get_section(arguments: dict) -> list[TextContent]:
             below = f"{head['metadata'].get('heading_path') or ''} > "
 
             def own(member: dict) -> bool:
-                # A list or table under a heading that has no chunk of its own
-                # (only a list follows it) hangs off the enclosing section. With
+                # A list, table or code block under a heading that has no chunk
+                # of its own (only a list follows it) hangs off the enclosing section. With
                 # include_subsections it is shown with the sub-sections, where
                 # it sits on the page, unless the section text holds its heading.
                 if member["metadata"].get("parent_chunk_id") not in ids:
@@ -2368,7 +2412,7 @@ async def get_section(arguments: dict) -> list[TextContent]:
             parts = [_format_section(section, members=[m for m in members if own(m)])]
             rest = [m for m in members if not own(m)]
             if subsections or rest:
-                parts.append(_format_subsections(subsections, include, _member_blocks(rest)))
+                parts.append(_format_subsections(subsections, include, _member_blocks(rest, _heading_titles(section + subsections))))
 
         try:
             count = int(arguments.get("neighbors") or 0)

@@ -249,9 +249,10 @@ def _annotate_prose_navigation(chunks, config) -> None:
         metadata = chunk.metadata
         url = metadata.get("source_url")
         # A code or YAML block without a page URL cannot say which page it is
-        # on. It gets no section and no doc_order, and it does not start a
-        # page, but the headings it carries still count.
-        unplaced = chunk.chunk_type in _CODE_CHUNK_TYPES and not url
+        # on. A URL taken from its own content does not name the page either.
+        # It gets no section and no doc_order, and it does not start a page,
+        # but the headings it carries still count.
+        unplaced = chunk.chunk_type in _CODE_CHUNK_TYPES and (not url or chunk._url_from_content)
         if unplaced:
             url = page
         else:

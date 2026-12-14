@@ -34,6 +34,21 @@ _YAML_LANGUAGES = frozenset({'yaml', 'yml'})
 _FENCE_LANGUAGE_RE = re.compile(r'\w+')
 
 
+def _document_texts(text: str) -> list[str]:
+    """The text of each YAML document in *text*, as written, in the order
+    ``yaml.safe_load_all`` returns the documents. A comment above the first
+    line of a document's content is not part of it."""
+    loader = yaml.SafeLoader(text)
+    texts = []
+    try:
+        while loader.check_node():
+            node = loader.get_node()
+            texts.append(text[node.start_mark.index:node.end_mark.index].strip())
+    finally:
+        loader.dispose()
+    return texts
+
+
 class YamlChunkingStrategy(ProcessingStrategy):
     """Strategy for processing YAML/CRD content with intelligent splitting."""
 
@@ -209,11 +224,12 @@ class YamlChunkingStrategy(ProcessingStrategy):
             data = list(yaml.safe_load_all(text))
             if not data:
                 return []
+            sources = _document_texts(text)
         except yaml.YAMLError as e:
             logger.debug(f"Failed to parse YAML: {e}")
             return []
 
-        for doc in data:
+        for doc, source in zip(data, sources):
             if not isinstance(doc, dict):  # pragma: no cover
                 logger.debug(f"Skipping non-dict YAML document: {type(doc).__name__}")
                 continue
@@ -225,7 +241,7 @@ class YamlChunkingStrategy(ProcessingStrategy):
                 chunks.extend(tree_chunks)
             else:
                 # Fall back to legacy processing
-                doc_chunks = self._process_yaml_doc(doc, source_file, config, base_source_url, breadcrumb)
+                doc_chunks = self._process_yaml_doc(doc, source_file, config, base_source_url, breadcrumb, source)
                 chunks.extend(doc_chunks)
 
         return chunks
@@ -259,7 +275,7 @@ class YamlChunkingStrategy(ProcessingStrategy):
 
     def _process_yaml_doc(
         self, doc: Dict[str, Any], source_file: Path, config, base_source_url: str | None = None,
-        breadcrumb: str = "",
+        breadcrumb: str = "", source: str = "",
     ) -> List[Chunk]:
         """Process a single YAML document (legacy fallback for non-CRD/OpenAPI).
         
@@ -268,8 +284,13 @@ class YamlChunkingStrategy(ProcessingStrategy):
             source_file: Path to source file.
             config: Configuration object.
             base_source_url: Optional source URL.
+            breadcrumb: The headings above the YAML block, joined by `` > ``.
+            source: The document as written on the page. Re-dumping the parsed
+                document would change what it means (``on:`` becomes
+                ``true:``, ``1.10`` becomes ``1.1``), so the chunk keeps this
+                text when there is one.
         """
-        text = yaml.dump(doc, default_flow_style=False, sort_keys=False)
+        text = source or yaml.dump(doc, default_flow_style=False, sort_keys=False)
         token_count = get_token_count(text)
         
         # For non-tree-walker YAML, use yaml_content type
@@ -303,6 +324,7 @@ class YamlChunkingStrategy(ProcessingStrategy):
             metadata=metadata,
             token_count=token_count,
         )
+        chunk._url_from_content = bool(source_url) and not base_source_url
         return [chunk]
 
     @staticmethod

@@ -906,13 +906,13 @@ GET_METADATA_SCHEMA_TOOL_SCHEMA = {
     "required": []
 }
 
-GET_SECTION_TOOL_DESCRIPTION = "Read a whole documentation section by chunk_id or by clause number. Use search_docs to find information. Use get_section when a search result is cut off, when the question names a clause such as '5.4.1.2a' or 'Annex C', or when you need the sub-sections or the sections before and after a result. Returns the section text with its lists, tables, and code blocks in page order, its heading path, and a list of its direct sub-sections."
+GET_SECTION_TOOL_DESCRIPTION = "Read a whole documentation section by chunk_id or by clause number. Use search_docs to find information. Use get_section when a search result is cut off, when the question names a clause such as '5.4.1.2a' or 'Annex C', or when you need the sub-sections or the sections before and after a result. Returns the section text with its lists, tables, code blocks, and YAML blocks in page order, its heading path, and a list of its direct sub-sections."
 GET_SECTION_TOOL_SCHEMA = {
     "type": "object",
     "properties": {
         "chunk_id": {
             "type": "string",
-            "description": "Chunk ID from search results (the 'Chunk ID:' field) of a prose chunk, a list item, a table row, or a code snippet. A list item, table row, or code snippet opens the section it sits in. Overrides clause_id"
+            "description": "Chunk ID from search results (the 'Chunk ID:' field) of a prose chunk, a list item, a table row, a code snippet, or a YAML block. Any of these but a prose chunk opens the section it sits in. Overrides clause_id"
         },
         "clause_id": {
             "type": "string",
@@ -924,7 +924,7 @@ GET_SECTION_TOOL_SCHEMA = {
         },
         "include_subsections": {
             "type": "boolean",
-            "description": "Returns the full text of all nested sub-sections, with their lists, tables, and code blocks, instead of a list of the direct sub-sections.",
+            "description": "Returns the full text of all nested sub-sections, with their lists, tables, code blocks, and YAML blocks, instead of a list of the direct sub-sections.",
             "default": False
         },
         "neighbors": {
@@ -1957,8 +1957,9 @@ _MEMBER_TYPES = {
 }
 
 # Chunks that get_section shows inside the section they sit in: list items,
-# table rows, and code blocks.
-_SECTION_BLOCK_TYPES = (*_MEMBER_TYPES, "code_snippet")
+# table rows, code blocks, and YAML blocks.
+_CODE_BLOCK_TYPES = ("code_snippet", "yaml_content")
+_SECTION_BLOCK_TYPES = (*_MEMBER_TYPES, *_CODE_BLOCK_TYPES)
 
 
 class _SectionNotFound(str):
@@ -1971,8 +1972,8 @@ class _SectionNotFound(str):
 
 def _chunk_section(chunk_id: str, allowed) -> dict | str:
     """The prose chunk *chunk_id* opens: the chunk itself, or for a list item,
-    table row or code block the chunk of the section it sits in. A message when
-    there is none."""
+    table row, code block or YAML block the chunk of the section it sits in. A
+    message when there is none."""
     not_found = f"No prose section found for chunk_id={chunk_id!r}."
     row = get_milvus_service().get_chunk(chunk_id)
     kind = row.get("chunk_type") if row and allowed(row) else None
@@ -1985,8 +1986,8 @@ def _chunk_section(chunk_id: str, allowed) -> dict | str:
     if section is not None and section.get("source_name") == member.get("source_name"):
         return section
     if kind not in _MEMBER_TYPES:
-        # A code block above the first prose chunk of its page, or from an
-        # index built before code blocks were linked to their sections.
+        # A code or YAML block without a page URL, or from an index built
+        # before those blocks were linked to their sections.
         return _SectionNotFound(not_found)
     # Indexes from before lists and tables were linked to their sections.
     noun, tool, field = _MEMBER_TYPES[kind]
@@ -2180,7 +2181,7 @@ def _heading_titles(section: list[dict]) -> set[str]:
 def _member_block_key(member: dict, by_id: dict) -> tuple:
     """The list, table or code block *member* belongs to; a nested list joins its top-level list."""
     meta = member["metadata"]
-    if member["chunk_type"] == "code_snippet":
+    if member["chunk_type"] in _CODE_BLOCK_TYPES:
         return ("code", member["chunk_id"])
     if member["chunk_type"] == "table_row":
         return ("table", meta.get("table_id"))
@@ -2214,18 +2215,20 @@ def _own_item_text(item: dict, breadcrumb: str) -> str:
 
 
 def _code_block_text(chunk: dict, titles: set[str] | None = None) -> str:
-    """A code snippet chunk as its fenced code block.
+    """A code snippet or YAML content chunk as its fenced block.
 
     The chunker starts a code block with its ``# {breadcrumb}`` header and its
     lead-in sentence when it has them. The section shows the lead-in already,
     so it is dropped. The heading the code block sits under is shown as a
     ``Location:`` line only when it is not among the headings of the text
     around it (*titles*, when given), such as a heading with no text of its
-    own. A chunk without a header holds the bare code, which gets a fence
-    here.
+    own. A chunk without a header, and a YAML block, holds the bare code,
+    which gets a fence here.
     """
     content = str(chunk.get("content", ""))
     meta = chunk["metadata"]
+    if chunk.get("chunk_type") == "yaml_content":
+        return f"```yaml\n{content.rstrip()}\n```"
     breadcrumb = meta.get("breadcrumb_path")
     if breadcrumb or meta.get("code_caption"):
         start = content.find("\n\n```")

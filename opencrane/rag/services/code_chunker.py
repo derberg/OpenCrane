@@ -309,7 +309,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
             metadata=metadata,
             token_count=token_count,
         )
-        
+        chunk._url_from_content = bool(source_url) and not base_source_url
         return chunk
 
     @staticmethod

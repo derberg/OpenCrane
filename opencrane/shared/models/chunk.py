@@ -99,6 +99,10 @@ class Chunk(BaseModel):
     # share the headings inside them.
     _block_part: int | None = PrivateAttr(default=None)
     _part_ancestry: list = PrivateAttr(default_factory=list)
+    # True when a code or YAML block has no page URL and its source_url is a
+    # GitHub URL found in its own content. That URL does not name the page, so
+    # the prose navigation pass treats the block as one without a URL.
+    _url_from_content: bool = PrivateAttr(default=False)
 
     @field_validator("chunk_type")
     @classmethod

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.2](https://github.com/derberg/OpenCrane/compare/v0.37.1...v0.37.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* return the YAML blocks of a section from get_section ([#121](https://github.com/derberg/OpenCrane/issues/121)) ([36bd875](https://github.com/derberg/OpenCrane/commit/36bd87597b41c939d00fe75c1a4b9fb9dcf2f245))
+
 ## [0.37.1](https://github.com/derberg/OpenCrane/compare/v0.37.0...v0.37.1) (2026-12-11)
 
 

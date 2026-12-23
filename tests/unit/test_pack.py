@@ -21,7 +21,7 @@ def pack_dir(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     opencrane_dir = tmp_path / ".opencrane"
     opencrane_dir.mkdir()
-    (opencrane_dir / "milvus.db").write_bytes(b"fake-milvus")
+    (opencrane_dir / "milvus.db").mkdir()
     (opencrane_dir / "chunks.json").write_text("[]")
     return tmp_path
 
@@ -291,6 +291,39 @@ def test_pack_copies_milvus_lite_3_db_directory(tmp_path, monkeypatch):
     pack(name="test-mcp")
     assert not (packed / "collections" / "segment").exists()
     assert (packed / "collections" / "segment2").read_bytes() == b"v2"
+
+
+@pytest.mark.unit
+def test_pack_rejects_milvus_lite_2_db_file(tmp_path, monkeypatch):
+    """A Milvus Lite 2 database is one file, which Milvus Lite 3 cannot open."""
+    monkeypatch.chdir(tmp_path)
+    opencrane_dir = tmp_path / ".opencrane"
+    opencrane_dir.mkdir()
+    (opencrane_dir / "milvus.db").write_bytes(b"fake-milvus")
+    (opencrane_dir / "chunks.json").write_text("[]")
+    with pytest.raises(click.ClickException, match="Milvus Lite 2 database") as exc:
+        pack(name="test-mcp")
+    assert "Delete it and run 'opencrane index'" in exc.value.message
+
+
+@pytest.mark.unit
+def test_pack_replaces_old_milvus_db_file_in_output(tmp_path, monkeypatch):
+    """A pack from an older release left milvus.db as a file in the output."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    monkeypatch.setattr("opencrane.pack.subprocess.run", lambda *a, **kw: None)
+    db_dir = tmp_path / ".opencrane" / "milvus.db"
+    (db_dir / "collections").mkdir(parents=True)
+    (db_dir / "collections" / "segment").write_bytes(b"v3")
+    (tmp_path / ".opencrane" / "chunks.json").write_text("[]")
+    old_db = tmp_path / ".opencrane" / "pack" / "test_mcp" / "data" / "milvus.db"
+    old_db.parent.mkdir(parents=True)
+    old_db.write_bytes(b"lite-2-file")
+
+    output_dir, _ = pack(name="test-mcp")
+    packed = output_dir / "test_mcp" / "data" / "milvus.db"
+    assert packed.is_dir()
+    assert (packed / "collections" / "segment").read_bytes() == b"v3"
 
 
 # === Wheel build failure (graceful) ===

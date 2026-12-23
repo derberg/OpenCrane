@@ -34,6 +34,15 @@ _ID_FIELD_MAX = 64
 _ID_UNSAFE = re.compile(r"[^0-9A-Za-z_-]")
 
 
+def lite2_database_error(path) -> str:
+    """Return the error for a Milvus Lite 2 database file at ``path``."""
+    return (
+        f"{path} is a Milvus Lite 2 database, which this version of "
+        "Milvus Lite cannot open. Delete it and run 'opencrane index' to rebuild "
+        "the index from the embeddings file."
+    )
+
+
 def _truncate_utf8(value: str, max_bytes: int) -> str:
     """Cap ``value`` at ``max_bytes`` UTF-8 bytes without splitting a character."""
     encoded = value.encode("utf-8")
@@ -188,11 +197,7 @@ class MilvusService:
             if os.path.isfile(milvus_db_path):
                 # Milvus Lite 3 stores a database as a directory at the .db path
                 # and cannot open the single file that Milvus Lite 2 wrote.
-                raise RuntimeError(
-                    f"{milvus_db_path} is a Milvus Lite 2 database, which this version of "
-                    "Milvus Lite cannot open. Delete it and run 'opencrane index' to rebuild "
-                    "the index from the embeddings file."
-                )
+                raise RuntimeError(lite2_database_error(milvus_db_path))
             self.uri = milvus_db_path
         else:
             self.host = host or self.config.milvus_host

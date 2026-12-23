@@ -73,6 +73,10 @@ def pack(
         raise click.ClickException(
             "Required data files not found. Run 'opencrane build' first."
         )
+    if not milvus_db.is_dir():
+        from opencrane.mcp.services.milvus_client import lite2_database_error
+
+        raise click.ClickException(lite2_database_error(milvus_db))
 
     # 3. Resolve output directory
     if output is None:
@@ -107,11 +111,14 @@ def pack(
     (module_dir / "__main__.py").write_text(PACK_MAIN_PY)
 
     # Copy data files
-    # Milvus Lite 3 stores the database as a directory, Milvus Lite 2 as one file.
-    # Remove a directory that an earlier pack left, so no stale segment is packed.
-    shutil.rmtree(data_dir / "milvus.db", ignore_errors=True)
-    copy_db = shutil.copytree if milvus_db.is_dir() else shutil.copy2
-    copy_db(milvus_db, data_dir / "milvus.db")
+    # Remove the database an earlier pack left, so no stale segment is packed.
+    # A pack from before Milvus Lite 3 left a single file there.
+    packed_db = data_dir / "milvus.db"
+    if packed_db.is_symlink() or packed_db.is_file():
+        packed_db.unlink()
+    elif packed_db.is_dir():
+        shutil.rmtree(packed_db)
+    shutil.copytree(milvus_db, packed_db)
     shutil.copy2(chunks_json, data_dir / "chunks.json")
 
     # Copy metadata-schema.md from the installed package

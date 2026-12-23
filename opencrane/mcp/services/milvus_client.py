@@ -39,7 +39,8 @@ def lite2_database_error(path) -> str:
     return (
         f"{path} is a Milvus Lite 2 database, which this version of "
         "Milvus Lite cannot open. Delete it and run 'opencrane index' to rebuild "
-        "the index from the embeddings file."
+        "the index from the embeddings file. If it came with a packed server, "
+        "ask its publisher to re-pack it."
     )
 
 
@@ -162,9 +163,9 @@ def _truncate_metadata(metadata_json: str) -> str:
 
 
 def milvus_lite_path() -> Optional[str]:
-    """The Milvus Lite database file in use, or ``None`` in server mode.
+    """The Milvus Lite database path in use (a directory), or ``None`` in server mode.
 
-    An explicit MILVUS_DB_PATH always wins (a file path means Milvus Lite, an
+    An explicit MILVUS_DB_PATH always wins (a path means Milvus Lite, an
     empty value means server mode). When MILVUS_DB_PATH is unset, MILVUS_HOST
     selects server mode; with neither set, Lite is the default.
     """

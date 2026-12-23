@@ -13,6 +13,7 @@ from opencrane.pack import (
     _pkg_name,
     _find_wheel,
 )
+from opencrane.templates import PACK_PYPROJECT
 
 
 @pytest.fixture()
@@ -24,6 +25,15 @@ def pack_dir(tmp_path, monkeypatch):
     (opencrane_dir / "milvus.db").mkdir()
     (opencrane_dir / "chunks.json").write_text("[]")
     return tmp_path
+
+
+def _earlier_pack_pyproject(out: Path) -> None:
+    """Write the pyproject.toml that an earlier ``opencrane pack`` left in ``out``."""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "pyproject.toml").write_text(PACK_PYPROJECT.format(
+        name="test-mcp", module_name="test_mcp", version="1.0.0",
+        opencrane_version="0.17.0", extra_deps="",
+    ))
 
 
 # === Name validation ===
@@ -319,6 +329,7 @@ def test_pack_replaces_old_milvus_db_file_in_output(tmp_path, monkeypatch):
     old_db = tmp_path / ".opencrane" / "pack" / "test_mcp" / "data" / "milvus.db"
     old_db.parent.mkdir(parents=True)
     old_db.write_bytes(b"lite-2-file")
+    _earlier_pack_pyproject(tmp_path / ".opencrane" / "pack")
 
     output_dir, _ = pack(name="test-mcp")
     packed = output_dir / "test_mcp" / "data" / "milvus.db"
@@ -339,6 +350,7 @@ def test_pack_removes_stale_build_dir_before_wheel_build(tmp_path, monkeypatch):
     stale_db = build_dir / "lib" / "test_mcp" / "data" / "milvus.db"
     stale_db.parent.mkdir(parents=True)
     stale_db.write_bytes(b"lite-2-file")
+    _earlier_pack_pyproject(tmp_path / ".opencrane" / "pack")
     seen = []
 
     def _fake_run(*args, **kwargs):
@@ -361,6 +373,7 @@ def test_pack_removes_stale_egg_info_and_dist_before_wheel_build(pack_dir, monke
     dist = out / "dist"
     dist.mkdir()
     (dist / "test_mcp-1.0.0-py3-none-any.whl").write_bytes(b"old")
+    _earlier_pack_pyproject(out)
     seen = []
 
     def _fake_run(*args, **kwargs):
@@ -371,6 +384,27 @@ def test_pack_removes_stale_egg_info_and_dist_before_wheel_build(pack_dir, monke
     _, wheel_path = pack(name="test-mcp", version="2.0.0")
     assert seen == [(False, False)]
     assert wheel_path is None
+
+
+@pytest.mark.unit
+def test_pack_refuses_a_folder_it_did_not_create(pack_dir, monkeypatch):
+    """pack --output . must not delete a project's own build/ and dist/."""
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    monkeypatch.setattr("opencrane.pack.subprocess.run", lambda *a, **kw: None)
+    (pack_dir / "pyproject.toml").write_text('[project]\nname = "mine"\n')
+    (pack_dir / "dist").mkdir()
+    (pack_dir / "build").mkdir()
+
+    with pytest.raises(click.ClickException, match="not an 'opencrane pack' output folder"):
+        pack(name="test-mcp", output=Path("."))
+    assert (pack_dir / "dist").is_dir()
+    assert (pack_dir / "build").is_dir()
+    assert (pack_dir / "pyproject.toml").read_text() == '[project]\nname = "mine"\n'
+
+    (pack_dir / "pyproject.toml").unlink()
+    with pytest.raises(click.ClickException, match="not an 'opencrane pack' output folder"):
+        pack(name="test-mcp", output=Path("."))
+    assert (pack_dir / "dist").is_dir()
 
 
 # === Wheel build failure (graceful) ===

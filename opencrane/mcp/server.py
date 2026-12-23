@@ -245,8 +245,8 @@ def check_embedding_settings() -> None:
 
     Only a mismatch is raised. Any other error (Milvus unreachable, no
     collection yet) is logged and left to the first search, which reads the
-    index again. Without a Milvus Lite database file there is no index to
-    check, so the check neither connects nor creates the file. A Milvus server
+    index again. Without a Milvus Lite database directory there is no index
+    to check, so the check neither connects nor creates it. A Milvus server
     gets ``_STARTUP_CONNECT_TIMEOUT`` seconds to answer.
     """
     lite_path = milvus_lite_path()
@@ -280,12 +280,10 @@ def _connect_milvus(connect_timeout: float | None = None):
                 # Milvus Lite 3 does not keep a collection loaded across
                 # processes, and a released collection rejects every search and
                 # lookup. Loading a loaded collection is a no-op. A failed load
-                # is left to the first search, which reports the error.
-                try:
-                    if service.client.has_collection(service.collection_name):
-                        service.load_collection()
-                except Exception as exc:
-                    logger.warning(f"Could not load the Milvus collection: {exc}")
+                # raises to the caller and the service is not cached, so the
+                # next call connects and loads again.
+                if service.client.has_collection(service.collection_name):
+                    service.load_collection()
                 _milvus_service = service
     return _milvus_service
 

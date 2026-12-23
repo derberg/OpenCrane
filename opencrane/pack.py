@@ -45,6 +45,23 @@ def _preserve_extra_deps(pyproject_path: Path, managed_deps: list[str]) -> str:
     return "".join(f'    "{dep}",\n' for dep in extras)
 
 
+def _is_pack_output(output: Path) -> bool:
+    """Return whether ``output`` is missing, empty, or an earlier ``opencrane pack`` output.
+
+    The pyproject.toml that pack writes has a description that ends with
+    "built with OpenCrane", so only such a folder has its build/, dist/ and
+    *.egg-info folders removed.
+    """
+    if not output.exists() or (output.is_dir() and not any(output.iterdir())):
+        return True
+    try:
+        with open(output / "pyproject.toml", "rb") as f:
+            description = tomllib.load(f).get("project", {}).get("description", "")
+    except Exception:
+        return False
+    return isinstance(description, str) and description.endswith("built with OpenCrane")
+
+
 def _find_wheel(output: Path) -> Path | None:
     dist = output / "dist"
     if dist.exists():
@@ -84,6 +101,11 @@ def pack(
     # 3. Resolve output directory
     if output is None:
         output = Path(".opencrane/pack/")
+    if not _is_pack_output(output):
+        raise click.ClickException(
+            f"{output} is not an 'opencrane pack' output folder. Choose an empty or new "
+            "folder with --output, because pack removes build/, dist/ and *.egg-info in it."
+        )
 
     # 4. Derive module_name (hyphens and dots to underscores)
     module_name = re.sub(r"[-.]", "_", name)

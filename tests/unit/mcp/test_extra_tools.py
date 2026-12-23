@@ -315,6 +315,9 @@ class TestReviewFollowUps:
         created = []
 
         class SlowMilvus:
+            collection_name = "c"
+            client = Mock(has_collection=Mock(return_value=False))
+
             def __init__(self):
                 time.sleep(0.05)
                 created.append(self)

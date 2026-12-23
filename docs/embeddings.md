@@ -132,7 +132,7 @@ The server must embed each query with the model and query prompt that match the 
 - The query prompt
 - The vector size
 
-A Milvus server keeps both. Milvus Lite 3 keeps only the property, and an index that an older OpenCrane release built has the values only in the description, so the server reads the description first and then the property.
+A Milvus server keeps both. Milvus Lite 3 keeps only the property. An index that an older OpenCrane release built has the values only in the description, so the server reads the description first and then the property.
 
 At startup, the server resolves `EMBEDDING_MODEL` and `EMBEDDING_QUERY_PROMPT` with the following rules:
 

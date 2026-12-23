@@ -366,7 +366,7 @@ The server always exposes the `search_docs` and `health` tools. The following to
 For the condition behind each tool, see [MCP tools](docs/architecture.md#mcp-tools). For the parameters, see [the MCP tools reference](docs/vector-search.md#mcp-tools).
 
 > [!IMPORTANT]
-> Do not bind-mount the Milvus Lite database. Milvus Lite cannot open its `.db` file from a bind-mounted volume and fails with `Open local milvus failed`. Copy the database into the image with `COPY` instead. The generated `.opencrane/Dockerfile` does this in a dedicated build stage.
+> The image needs no database mount. The generated `.opencrane/Dockerfile` builds the Milvus Lite database in a dedicated build stage and copies it into the image with `COPY`. A volume over the database directory hides that copy.
 
 #### Package the server with `opencrane pack`
 
@@ -538,7 +538,7 @@ To override a default for one run, use the CLI flag. To override it persistently
 | Input directory of the token report | `.opencrane/llmstxt` | `--source-dir` | `TOKEN_SOURCE_DIR` |
 | Token report | `.opencrane/llmstxt/README.md` | `--output-file` | `TOKEN_OUTPUT_FILE` |
 | Source mapping file | `.opencrane/config.yaml` | none | `MAPPING_FILE` |
-| Milvus database file (Lite mode) | `.opencrane/milvus.db` | none | `MILVUS_DB_PATH` |
+| Milvus database directory (Lite mode) | `.opencrane/milvus.db` | none | `MILVUS_DB_PATH` |
 
 The MCP server also reads the chunks file, for keyword search.
 
@@ -609,16 +609,16 @@ You need the following variables only if you run the `embed` step, directly or t
 
 You need the following variables when you load data into Milvus or run the MCP server. OpenCrane supports two Milvus modes:
 
-- Lite mode: the default. Milvus Lite stores the data in a local file at `.opencrane/milvus.db` and needs no server.
+- Lite mode: the default. Milvus Lite stores the data in a local directory at `.opencrane/milvus.db` and needs no server. Milvus Lite 3 cannot open the single file that Milvus Lite 2 wrote. Delete that file and run `opencrane index` again.
 - Server mode: a separate Milvus server. To use it, set `MILVUS_HOST` and `MILVUS_PORT`, and leave `MILVUS_DB_PATH` unset.
 
-When you set `MILVUS_DB_PATH`, the variable selects the mode, even if `MILVUS_HOST` is also set. A file path selects Lite mode, and an empty string selects server mode.
+When you set `MILVUS_DB_PATH`, the variable selects the mode, even if `MILVUS_HOST` is also set. A path selects Lite mode, and an empty string selects server mode.
 
 The following table lists the variables:
 
 | Variable | Default | Description |
 |---|---|---|
-| `MILVUS_DB_PATH` | `.opencrane/milvus.db` | Path to the Milvus Lite database file. The variable takes precedence over `MILVUS_HOST`. An empty string selects server mode. |
+| `MILVUS_DB_PATH` | `.opencrane/milvus.db` | Path to the Milvus Lite database directory. The variable takes precedence over `MILVUS_HOST`. An empty string selects server mode. |
 | `MILVUS_HOST` | `localhost` | Milvus server host. When `MILVUS_DB_PATH` is unset, this variable selects server mode. |
 | `MILVUS_PORT` | `19530` | Milvus server port, in server mode only |
 | `MILVUS_COLLECTION` | `ai_docs_chunks_v1` | Milvus collection name |

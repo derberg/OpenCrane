@@ -84,7 +84,7 @@ git push -u origin feat/<short-name>         # 3. push (needs fresh explicit use
   changing it.
 - **Test isolation is mandatory** — tests use temp dirs and fixture copies, never
   production paths or `.opencrane/`.
-- No Docker needed: Milvus runs in Lite mode (single-file DB) for unit tests.
+- No Docker needed: Milvus runs in Lite mode (a local DB directory) for unit tests.
   Integration tests (`./pytest.sh tests/integration/`) use Milvus Lite too.
 
 ## Releasing to PyPI — automated, still approval-gated

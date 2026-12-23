@@ -34,6 +34,16 @@ _ID_FIELD_MAX = 64
 _ID_UNSAFE = re.compile(r"[^0-9A-Za-z_-]")
 
 
+def lite2_database_error(path) -> str:
+    """Return the error for a Milvus Lite 2 database file at ``path``."""
+    return (
+        f"{path} is a Milvus Lite 2 database, which this version of "
+        "Milvus Lite cannot open. Delete it and run 'opencrane index' to rebuild "
+        "the index from the embeddings file. If it came with a packed server, "
+        "ask its publisher to re-pack it."
+    )
+
+
 def _truncate_utf8(value: str, max_bytes: int) -> str:
     """Cap ``value`` at ``max_bytes`` UTF-8 bytes without splitting a character."""
     encoded = value.encode("utf-8")
@@ -106,11 +116,19 @@ _LOOKUP_FIELDS = [
     "parent_chunk_id",
 ]
 
-# Key of the embedding settings (model, prompts, vector size) in the collection
-# schema description. The description is the one place that both Milvus Lite and
-# server mode persist and return: Milvus Lite accepts collection properties at
-# create time but drops them, and has no API to alter them later.
+# Key of the embedding settings (model, prompts, vector size). They are written
+# both to the collection schema description and to a collection property of this
+# name: Milvus Lite 3 drops the schema description but keeps properties, and a
+# collection that an older release built has them only in the description.
 _EMBEDDING_METADATA_KEY = "opencrane_embedding"
+
+# gRPC options for a Milvus Lite connection. pymilvus pings every 10 seconds,
+# and the in-process Lite 3 server answers that with a "too many pings" GOAWAY,
+# which fails the next connect. A local connection needs no keepalive.
+LITE_GRPC_OPTIONS = {
+    "grpc.keepalive_time_ms": 2**31 - 1,
+    "grpc.keepalive_permit_without_calls": False,
+}
 
 # Heaviest metadata fields, dropped first when metadata would overflow the column.
 _HEAVY_METADATA_FIELDS = ("neighbor_chunks", "sibling_ids", "sibling_previews")
@@ -145,9 +163,9 @@ def _truncate_metadata(metadata_json: str) -> str:
 
 
 def milvus_lite_path() -> Optional[str]:
-    """The Milvus Lite database file in use, or ``None`` in server mode.
+    """The Milvus Lite database path in use (a directory), or ``None`` in server mode.
 
-    An explicit MILVUS_DB_PATH always wins (a file path means Milvus Lite, an
+    An explicit MILVUS_DB_PATH always wins (a path means Milvus Lite, an
     empty value means server mode). When MILVUS_DB_PATH is unset, MILVUS_HOST
     selects server mode; with neither set, Lite is the default.
     """
@@ -177,6 +195,10 @@ class MilvusService:
         self.config = get_config()
         milvus_db_path = milvus_lite_path()
         if milvus_db_path:
+            if os.path.isfile(milvus_db_path):
+                # Milvus Lite 3 stores a database as a directory at the .db path
+                # and cannot open the single file that Milvus Lite 2 wrote.
+                raise RuntimeError(lite2_database_error(milvus_db_path))
             self.uri = milvus_db_path
         else:
             self.host = host or self.config.milvus_host
@@ -195,6 +217,8 @@ class MilvusService:
         logger.info(f"Connecting to Milvus at {self.uri}")
         try:
             kwargs = {"timeout": timeout} if timeout is not None else {}
+            if not self.uri.startswith("http"):
+                kwargs["grpc_options"] = LITE_GRPC_OPTIONS
             self.client = MilvusClient(uri=self.uri, **kwargs)
             logger.info("Connected to Milvus successfully")
         except Exception as e:
@@ -258,11 +282,13 @@ class MilvusService:
         index_params.add_index(field_name="clause_id", index_type="INVERTED")
         index_params.add_index(field_name="parent_chunk_id", index_type="INVERTED")
 
+        extra = {"properties": {_EMBEDDING_METADATA_KEY: description}} if description else {}
         try:
             self.client.create_collection(
                 collection_name=self.collection_name,
                 schema=schema,
-                index_params=index_params
+                index_params=index_params,
+                **extra,
             )
             self._vector_dim = dim
             self._embedding_metadata = embedding_metadata
@@ -414,8 +440,10 @@ class MilvusService:
             # Convert to dictionaries for consistent format
             formatted_hits = []
             for hit in hits:
-                # Check if already flattened (has chunk_id at top level) vs nested (has entity key)
-                if isinstance(hit, dict) and "chunk_id" in hit:
+                # Check if already flattened (has chunk_id at top level) vs nested
+                # (has entity). A pymilvus 3 Hit is a dict that also carries the
+                # primary key at top level, so the entity decides.
+                if isinstance(hit, dict) and "chunk_id" in hit and not hasattr(hit, "entity"):
                     # Already flattened format
                     formatted_hits.append(hit)
                 else:
@@ -637,7 +665,8 @@ class MilvusService:
             logger.debug(f"Could not read embedding settings of collection: {e}")
             return None
         try:
-            recorded = json.loads(desc.get("description") or "{}").get(_EMBEDDING_METADATA_KEY)
+            stored = desc.get("description") or (desc.get("properties") or {}).get(_EMBEDDING_METADATA_KEY)
+            recorded = json.loads(stored or "{}").get(_EMBEDDING_METADATA_KEY)
         except Exception as e:
             logger.debug(f"Could not parse embedding settings of collection: {e}")
             return None

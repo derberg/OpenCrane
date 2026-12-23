@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import importlib.resources
+import logging
 import re
 import shutil
 import subprocess
@@ -12,6 +13,8 @@ from pathlib import Path
 import click
 
 from opencrane.templates import PACK_MAIN_PY, PACK_PYPROJECT, PACK_README
+
+logger = logging.getLogger(__name__)
 
 _PEP508_NAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9._-]*$")
 
@@ -40,6 +43,23 @@ def _preserve_extra_deps(pyproject_path: Path, managed_deps: list[str]) -> str:
     if not extras:
         return ""
     return "".join(f'    "{dep}",\n' for dep in extras)
+
+
+def _is_pack_output(output: Path) -> bool:
+    """Return whether ``output`` is missing, empty, or an earlier ``opencrane pack`` output.
+
+    The pyproject.toml that pack writes has a description that ends with
+    "built with OpenCrane", so only such a folder has its build/, dist/ and
+    *.egg-info folders removed.
+    """
+    if not output.exists() or (output.is_dir() and not any(output.iterdir())):
+        return True
+    try:
+        with open(output / "pyproject.toml", "rb") as f:
+            description = tomllib.load(f).get("project", {}).get("description", "")
+    except Exception:
+        return False
+    return isinstance(description, str) and description.endswith("built with OpenCrane")
 
 
 def _find_wheel(output: Path) -> Path | None:
@@ -73,10 +93,19 @@ def pack(
         raise click.ClickException(
             "Required data files not found. Run 'opencrane build' first."
         )
+    if not milvus_db.is_dir():
+        from opencrane.mcp.services.milvus_client import lite2_database_error
+
+        raise click.ClickException(lite2_database_error(milvus_db))
 
     # 3. Resolve output directory
     if output is None:
         output = Path(".opencrane/pack/")
+    if not _is_pack_output(output):
+        raise click.ClickException(
+            f"{output} is not an 'opencrane pack' output folder. Choose an empty or new "
+            "folder with --output, because pack removes build/, dist/ and *.egg-info in it."
+        )
 
     # 4. Derive module_name (hyphens and dots to underscores)
     module_name = re.sub(r"[-.]", "_", name)
@@ -107,7 +136,14 @@ def pack(
     (module_dir / "__main__.py").write_text(PACK_MAIN_PY)
 
     # Copy data files
-    shutil.copy2(milvus_db, data_dir / "milvus.db")
+    # Remove the database an earlier pack left, so no stale segment is packed.
+    # A pack from before Milvus Lite 3 left a single file there.
+    packed_db = data_dir / "milvus.db"
+    if packed_db.is_symlink() or packed_db.is_file():
+        packed_db.unlink()
+    elif packed_db.is_dir():
+        shutil.rmtree(packed_db)
+    shutil.copytree(milvus_db, packed_db)
     shutil.copy2(chunks_json, data_dir / "chunks.json")
 
     # Copy metadata-schema.md from the installed package
@@ -125,6 +161,14 @@ def pack(
     (output / "README.md").write_text(PACK_README.format(name=name))
 
     # 7. Build the wheel (optional)
+    # Remove setuptools' in-tree build/ from an earlier pack: a stale
+    # build/lib copy can break the build or leak old files into the wheel.
+    # A stale *.egg-info SOURCES.txt still lists milvus.db as a file, and an
+    # old dist/ would let _find_wheel report an earlier wheel.
+    shutil.rmtree(output / "build", ignore_errors=True)
+    shutil.rmtree(output / "dist", ignore_errors=True)
+    for egg_info in output.glob("*.egg-info"):
+        shutil.rmtree(egg_info, ignore_errors=True)
     wheel_path = None
     try:
         subprocess.run(
@@ -133,8 +177,9 @@ def pack(
             capture_output=True,
         )
         wheel_path = _find_wheel(output)
-    except Exception:
-        pass
+    except Exception as exc:
+        if str(exc):
+            logger.warning("Wheel build failed: %s", exc)
 
     # 8. Return output directory and wheel path
     return output, wheel_path

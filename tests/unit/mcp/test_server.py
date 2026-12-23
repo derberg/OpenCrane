@@ -963,6 +963,39 @@ def test_get_indexed_chunk_types_caches(monkeypatch):
     assert svc.distinct_chunk_types.call_count == 1
 
 
+def test_failed_collection_load_raises(monkeypatch):
+    """A collection that cannot be loaded raises instead of serving empty results."""
+    import opencrane.mcp.server as server_module
+
+    service = Mock()
+    service.client.has_collection.return_value = True
+    service.load_collection.side_effect = RuntimeError("load failed")
+    monkeypatch.setattr(server_module, "MilvusService", Mock(return_value=service))
+    monkeypatch.setattr(server_module, "_milvus_service", None)
+
+    with pytest.raises(RuntimeError, match="load failed"):
+        server_module.get_milvus_service()
+
+
+def test_failed_collection_load_leaves_service_uncached(monkeypatch):
+    """After a failed load the service is not cached, so the next call loads again."""
+    import opencrane.mcp.server as server_module
+
+    service = Mock()
+    service.client.has_collection.return_value = True
+    service.load_collection.side_effect = [RuntimeError("load failed"), None]
+    factory = Mock(return_value=service)
+    monkeypatch.setattr(server_module, "MilvusService", factory)
+    monkeypatch.setattr(server_module, "_milvus_service", None)
+
+    with pytest.raises(RuntimeError):
+        server_module.get_milvus_service()
+    assert server_module._milvus_service is None
+
+    assert server_module.get_milvus_service() is service
+    assert factory.call_count == 2
+
+
 @pytest.mark.anyio
 @patch('opencrane.mcp.server.get_embeddings_service')
 @patch('opencrane.mcp.server.get_milvus_service')

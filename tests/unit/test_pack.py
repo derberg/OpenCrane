@@ -13,6 +13,7 @@ from opencrane.pack import (
     _pkg_name,
     _find_wheel,
 )
+from opencrane.templates import PACK_PYPROJECT
 
 
 @pytest.fixture()
@@ -21,9 +22,18 @@ def pack_dir(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     opencrane_dir = tmp_path / ".opencrane"
     opencrane_dir.mkdir()
-    (opencrane_dir / "milvus.db").write_bytes(b"fake-milvus")
+    (opencrane_dir / "milvus.db").mkdir()
     (opencrane_dir / "chunks.json").write_text("[]")
     return tmp_path
+
+
+def _earlier_pack_pyproject(out: Path) -> None:
+    """Write the pyproject.toml that an earlier ``opencrane pack`` left in ``out``."""
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "pyproject.toml").write_text(PACK_PYPROJECT.format(
+        name="test-mcp", module_name="test_mcp", version="1.0.0",
+        opencrane_version="0.17.0", extra_deps="",
+    ))
 
 
 # === Name validation ===
@@ -271,11 +281,137 @@ def test_pack_preserves_user_deps_on_rerun(pack_dir, monkeypatch):
     assert "milvus-lite>=2.4.0,<3.0.0" in result
 
 
+@pytest.mark.unit
+def test_pack_copies_milvus_lite_3_db_directory(tmp_path, monkeypatch):
+    """Milvus Lite 3 stores the database as a directory; a re-pack drops stale files."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    monkeypatch.setattr("opencrane.pack.subprocess.run", lambda *a, **kw: None)
+    db_dir = tmp_path / ".opencrane" / "milvus.db"
+    (db_dir / "collections").mkdir(parents=True)
+    (db_dir / "collections" / "segment").write_bytes(b"v1")
+    (tmp_path / ".opencrane" / "chunks.json").write_text("[]")
+
+    output_dir, _ = pack(name="test-mcp")
+    packed = output_dir / "test_mcp" / "data" / "milvus.db"
+    assert (packed / "collections" / "segment").read_bytes() == b"v1"
+
+    (db_dir / "collections" / "segment").unlink()
+    (db_dir / "collections" / "segment2").write_bytes(b"v2")
+    pack(name="test-mcp")
+    assert not (packed / "collections" / "segment").exists()
+    assert (packed / "collections" / "segment2").read_bytes() == b"v2"
+
+
+@pytest.mark.unit
+def test_pack_rejects_milvus_lite_2_db_file(tmp_path, monkeypatch):
+    """A Milvus Lite 2 database is one file, which Milvus Lite 3 cannot open."""
+    monkeypatch.chdir(tmp_path)
+    opencrane_dir = tmp_path / ".opencrane"
+    opencrane_dir.mkdir()
+    (opencrane_dir / "milvus.db").write_bytes(b"fake-milvus")
+    (opencrane_dir / "chunks.json").write_text("[]")
+    with pytest.raises(click.ClickException, match="Milvus Lite 2 database") as exc:
+        pack(name="test-mcp")
+    assert "Delete it and run 'opencrane index'" in exc.value.message
+
+
+@pytest.mark.unit
+def test_pack_replaces_old_milvus_db_file_in_output(tmp_path, monkeypatch):
+    """A pack from an older release left milvus.db as a file in the output."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    monkeypatch.setattr("opencrane.pack.subprocess.run", lambda *a, **kw: None)
+    db_dir = tmp_path / ".opencrane" / "milvus.db"
+    (db_dir / "collections").mkdir(parents=True)
+    (db_dir / "collections" / "segment").write_bytes(b"v3")
+    (tmp_path / ".opencrane" / "chunks.json").write_text("[]")
+    old_db = tmp_path / ".opencrane" / "pack" / "test_mcp" / "data" / "milvus.db"
+    old_db.parent.mkdir(parents=True)
+    old_db.write_bytes(b"lite-2-file")
+    _earlier_pack_pyproject(tmp_path / ".opencrane" / "pack")
+
+    output_dir, _ = pack(name="test-mcp")
+    packed = output_dir / "test_mcp" / "data" / "milvus.db"
+    assert packed.is_dir()
+    assert (packed / "collections" / "segment").read_bytes() == b"v3"
+
+
+@pytest.mark.unit
+def test_pack_removes_stale_build_dir_before_wheel_build(tmp_path, monkeypatch):
+    """An earlier pack left setuptools' build/ with milvus.db as a file in build/lib."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    db_dir = tmp_path / ".opencrane" / "milvus.db"
+    (db_dir / "collections").mkdir(parents=True)
+    (db_dir / "collections" / "segment").write_bytes(b"v3")
+    (tmp_path / ".opencrane" / "chunks.json").write_text("[]")
+    build_dir = tmp_path / ".opencrane" / "pack" / "build"
+    stale_db = build_dir / "lib" / "test_mcp" / "data" / "milvus.db"
+    stale_db.parent.mkdir(parents=True)
+    stale_db.write_bytes(b"lite-2-file")
+    _earlier_pack_pyproject(tmp_path / ".opencrane" / "pack")
+    seen = []
+
+    def _fake_run(*args, **kwargs):
+        seen.append(build_dir.exists())
+
+    monkeypatch.setattr("opencrane.pack.subprocess.run", _fake_run)
+
+    pack(name="test-mcp")
+    assert seen == [False]
+
+
+@pytest.mark.unit
+def test_pack_removes_stale_egg_info_and_dist_before_wheel_build(pack_dir, monkeypatch):
+    """A stale SOURCES.txt lists milvus.db as a file; an old dist/ holds an older wheel."""
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    out = pack_dir / ".opencrane" / "pack"
+    egg_info = out / "test_mcp.egg-info"
+    egg_info.mkdir(parents=True)
+    (egg_info / "SOURCES.txt").write_text("test_mcp/data/milvus.db\n")
+    dist = out / "dist"
+    dist.mkdir()
+    (dist / "test_mcp-1.0.0-py3-none-any.whl").write_bytes(b"old")
+    _earlier_pack_pyproject(out)
+    seen = []
+
+    def _fake_run(*args, **kwargs):
+        seen.append((egg_info.exists(), dist.exists()))
+
+    monkeypatch.setattr("opencrane.pack.subprocess.run", _fake_run)
+
+    _, wheel_path = pack(name="test-mcp", version="2.0.0")
+    assert seen == [(False, False)]
+    assert wheel_path is None
+
+
+@pytest.mark.unit
+def test_pack_refuses_a_folder_it_did_not_create(pack_dir, monkeypatch):
+    """pack --output . must not delete a project's own build/ and dist/."""
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    monkeypatch.setattr("opencrane.pack.subprocess.run", lambda *a, **kw: None)
+    (pack_dir / "pyproject.toml").write_text('[project]\nname = "mine"\n')
+    (pack_dir / "dist").mkdir()
+    (pack_dir / "build").mkdir()
+
+    with pytest.raises(click.ClickException, match="not an 'opencrane pack' output folder"):
+        pack(name="test-mcp", output=Path("."))
+    assert (pack_dir / "dist").is_dir()
+    assert (pack_dir / "build").is_dir()
+    assert (pack_dir / "pyproject.toml").read_text() == '[project]\nname = "mine"\n'
+
+    (pack_dir / "pyproject.toml").unlink()
+    with pytest.raises(click.ClickException, match="not an 'opencrane pack' output folder"):
+        pack(name="test-mcp", output=Path("."))
+    assert (pack_dir / "dist").is_dir()
+
+
 # === Wheel build failure (graceful) ===
 
 
 @pytest.mark.unit
-def test_wheel_build_failure_returns_none(pack_dir, monkeypatch):
+def test_wheel_build_failure_returns_none(pack_dir, monkeypatch, caplog):
     monkeypatch.setattr(
         "opencrane.pack.importlib.metadata.version", lambda _pkg: "0.1.0"
     )
@@ -288,6 +424,7 @@ def test_wheel_build_failure_returns_none(pack_dir, monkeypatch):
     output_dir, wheel_path = pack(name="test-mcp")
     assert output_dir.exists()
     assert wheel_path is None
+    assert "Wheel build failed: build tool not found" in caplog.text
 
 
 @pytest.mark.unit

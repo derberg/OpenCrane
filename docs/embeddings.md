@@ -125,14 +125,14 @@ The server needs no setting, because it reads the query prompt from the index.
 
 ## Embedding settings in the index
 
-The server must embed each query with the model and query prompt that match the indexed chunks. A different model of the same vector size, or a missing query prompt, gives poor results and no error. To prevent this, `opencrane index` records the following values in the collection schema description:
+The server must embed each query with the model and query prompt that match the indexed chunks. A different model of the same vector size, or a missing query prompt, gives poor results and no error. To prevent this, `opencrane index` records the following values in the collection schema description and in a collection property:
 
 - The embedding model
 - The document prompt
 - The query prompt
 - The vector size
 
-The schema description is the place that both Milvus Lite and a Milvus server persist. Milvus Lite drops collection properties.
+A Milvus server keeps both. Milvus Lite 3 keeps only the property. An index that an older OpenCrane release built has the values only in the description, so the server reads the description first and then the property.
 
 At startup, the server resolves `EMBEDDING_MODEL` and `EMBEDDING_QUERY_PROMPT` with the following rules:
 
@@ -144,7 +144,7 @@ At startup, the server resolves `EMBEDDING_MODEL` and `EMBEDDING_QUERY_PROMPT` w
 
 An empty `EMBEDDING_MODEL` counts as unset. An empty `EMBEDDING_QUERY_PROMPT` means "no prompt".
 
-Both transports check the settings at startup. The HTTP server reads the index before it accepts requests. The stdio server checks only an index it can reach. It skips the check when the Milvus Lite database file does not exist yet, and it waits a few seconds at most for a Milvus server. When the stdio server cannot read the index at startup, it reads the index again on each search until the read succeeds. From then on, the server uses the model and query prompt that the index records, and a mismatch makes the search and the `health` tool return the error.
+Both transports check the settings at startup. The HTTP server reads the index before it accepts requests. The stdio server checks only an index it can reach. It skips the check when the Milvus Lite database directory does not exist yet, and it waits a few seconds at most for a Milvus server. When the stdio server cannot read the index at startup, it reads the index again on each search until the read succeeds. From then on, the server uses the model and query prompt that the index records, and a mismatch makes the search and the `health` tool return the error.
 
 To fix a mismatch, unset the variable, or rebuild the index with the new value. If `EMBEDDING_QUERY_PROMPT` is set to an empty value, check your `docker-compose.yml`. The file that an older `opencrane init` wrote sets that variable to an empty value. Remove that line, or generate the file again.
 

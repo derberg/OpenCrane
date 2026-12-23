@@ -467,7 +467,7 @@ claude mcp add {name} -- uvx {name}
 ```
 
 > [!NOTE]
-> PyPI limits each file to 100 MB. If `milvus.db` is larger, share the package through GitHub or a local path.
+> PyPI limits each file to 100 MB. If the built wheel is larger, share the package through GitHub or a local path.
 
 > [!IMPORTANT]
 > When you pack updated documentation again, increase the `--version` value. Otherwise, `uvx` serves its cached copy of the old version.

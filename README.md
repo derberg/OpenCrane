@@ -538,7 +538,7 @@ To override a default for one run, use the CLI flag. To override it persistently
 | Input directory of the token report | `.opencrane/llmstxt` | `--source-dir` | `TOKEN_SOURCE_DIR` |
 | Token report | `.opencrane/llmstxt/README.md` | `--output-file` | `TOKEN_OUTPUT_FILE` |
 | Source mapping file | `.opencrane/config.yaml` | none | `MAPPING_FILE` |
-| Milvus database file (Lite mode) | `.opencrane/milvus.db` | none | `MILVUS_DB_PATH` |
+| Milvus database directory (Lite mode) | `.opencrane/milvus.db` | none | `MILVUS_DB_PATH` |
 
 The MCP server also reads the chunks file, for keyword search.
 

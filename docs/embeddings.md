@@ -144,7 +144,7 @@ At startup, the server resolves `EMBEDDING_MODEL` and `EMBEDDING_QUERY_PROMPT` w
 
 An empty `EMBEDDING_MODEL` counts as unset. An empty `EMBEDDING_QUERY_PROMPT` means "no prompt".
 
-Both transports check the settings at startup. The HTTP server reads the index before it accepts requests. The stdio server checks only an index it can reach. It skips the check when the Milvus Lite database file does not exist yet, and it waits a few seconds at most for a Milvus server. When the stdio server cannot read the index at startup, it reads the index again on each search until the read succeeds. From then on, the server uses the model and query prompt that the index records, and a mismatch makes the search and the `health` tool return the error.
+Both transports check the settings at startup. The HTTP server reads the index before it accepts requests. The stdio server checks only an index it can reach. It skips the check when the Milvus Lite database directory does not exist yet, and it waits a few seconds at most for a Milvus server. When the stdio server cannot read the index at startup, it reads the index again on each search until the read succeeds. From then on, the server uses the model and query prompt that the index records, and a mismatch makes the search and the `health` tool return the error.
 
 To fix a mismatch, unset the variable, or rebuild the index with the new value. If `EMBEDDING_QUERY_PROMPT` is set to an empty value, check your `docker-compose.yml`. The file that an older `opencrane init` wrote sets that variable to an empty value. Remove that line, or generate the file again.
 

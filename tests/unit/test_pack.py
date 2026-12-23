@@ -350,11 +350,34 @@ def test_pack_removes_stale_build_dir_before_wheel_build(tmp_path, monkeypatch):
     assert seen == [False]
 
 
+@pytest.mark.unit
+def test_pack_removes_stale_egg_info_and_dist_before_wheel_build(pack_dir, monkeypatch):
+    """A stale SOURCES.txt lists milvus.db as a file; an old dist/ holds an older wheel."""
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    out = pack_dir / ".opencrane" / "pack"
+    egg_info = out / "test_mcp.egg-info"
+    egg_info.mkdir(parents=True)
+    (egg_info / "SOURCES.txt").write_text("test_mcp/data/milvus.db\n")
+    dist = out / "dist"
+    dist.mkdir()
+    (dist / "test_mcp-1.0.0-py3-none-any.whl").write_bytes(b"old")
+    seen = []
+
+    def _fake_run(*args, **kwargs):
+        seen.append((egg_info.exists(), dist.exists()))
+
+    monkeypatch.setattr("opencrane.pack.subprocess.run", _fake_run)
+
+    _, wheel_path = pack(name="test-mcp", version="2.0.0")
+    assert seen == [(False, False)]
+    assert wheel_path is None
+
+
 # === Wheel build failure (graceful) ===
 
 
 @pytest.mark.unit
-def test_wheel_build_failure_returns_none(pack_dir, monkeypatch):
+def test_wheel_build_failure_returns_none(pack_dir, monkeypatch, caplog):
     monkeypatch.setattr(
         "opencrane.pack.importlib.metadata.version", lambda _pkg: "0.1.0"
     )
@@ -367,6 +390,7 @@ def test_wheel_build_failure_returns_none(pack_dir, monkeypatch):
     output_dir, wheel_path = pack(name="test-mcp")
     assert output_dir.exists()
     assert wheel_path is None
+    assert "Wheel build failed: build tool not found" in caplog.text
 
 
 @pytest.mark.unit

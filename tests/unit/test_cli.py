@@ -804,6 +804,8 @@ def test_pack_without_wheel_and_with_output(runner, tmp_path):
         )
     assert result.exit_code == 0
     assert "Wheel not built" in result.output
+    assert "the wheel build failed" in result.output
+    assert f"python -m build --wheel {tmp_path / 'out'}" in result.output
     _, kwargs = pack_mod.pack.call_args
     assert kwargs["version"] == "2.3.4"
     assert kwargs["output"] == Path(tmp_path / "out")

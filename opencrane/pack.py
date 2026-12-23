@@ -2,6 +2,7 @@
 
 import importlib.metadata
 import importlib.resources
+import logging
 import re
 import shutil
 import subprocess
@@ -12,6 +13,8 @@ from pathlib import Path
 import click
 
 from opencrane.templates import PACK_MAIN_PY, PACK_PYPROJECT, PACK_README
+
+logger = logging.getLogger(__name__)
 
 _PEP508_NAME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9._-]*$")
 
@@ -138,7 +141,12 @@ def pack(
     # 7. Build the wheel (optional)
     # Remove setuptools' in-tree build/ from an earlier pack: a stale
     # build/lib copy can break the build or leak old files into the wheel.
+    # A stale *.egg-info SOURCES.txt still lists milvus.db as a file, and an
+    # old dist/ would let _find_wheel report an earlier wheel.
     shutil.rmtree(output / "build", ignore_errors=True)
+    shutil.rmtree(output / "dist", ignore_errors=True)
+    for egg_info in output.glob("*.egg-info"):
+        shutil.rmtree(egg_info, ignore_errors=True)
     wheel_path = None
     try:
         subprocess.run(
@@ -147,8 +155,9 @@ def pack(
             capture_output=True,
         )
         wheel_path = _find_wheel(output)
-    except Exception:
-        pass
+    except Exception as exc:
+        if str(exc):
+            logger.warning("Wheel build failed: %s", exc)
 
     # 8. Return output directory and wheel path
     return output, wheel_path

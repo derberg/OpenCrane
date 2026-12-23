@@ -699,7 +699,8 @@ def pack(name, output, version):
     if wheel_path:
         _info(f"Wheel built: {wheel_path}")
     else:
-        _warn("Wheel not built (install 'build' package: pip install build)")
+        _warn("Wheel not built: the wheel build failed. Build it by hand:")
+        _hint(f"  pip install build && python -m build --wheel {output_dir}")
     click.echo("")
     _info("Share it:")
     click.echo("")

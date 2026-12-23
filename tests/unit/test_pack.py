@@ -326,6 +326,30 @@ def test_pack_replaces_old_milvus_db_file_in_output(tmp_path, monkeypatch):
     assert (packed / "collections" / "segment").read_bytes() == b"v3"
 
 
+@pytest.mark.unit
+def test_pack_removes_stale_build_dir_before_wheel_build(tmp_path, monkeypatch):
+    """An earlier pack left setuptools' build/ with milvus.db as a file in build/lib."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    db_dir = tmp_path / ".opencrane" / "milvus.db"
+    (db_dir / "collections").mkdir(parents=True)
+    (db_dir / "collections" / "segment").write_bytes(b"v3")
+    (tmp_path / ".opencrane" / "chunks.json").write_text("[]")
+    build_dir = tmp_path / ".opencrane" / "pack" / "build"
+    stale_db = build_dir / "lib" / "test_mcp" / "data" / "milvus.db"
+    stale_db.parent.mkdir(parents=True)
+    stale_db.write_bytes(b"lite-2-file")
+    seen = []
+
+    def _fake_run(*args, **kwargs):
+        seen.append(build_dir.exists())
+
+    monkeypatch.setattr("opencrane.pack.subprocess.run", _fake_run)
+
+    pack(name="test-mcp")
+    assert seen == [False]
+
+
 # === Wheel build failure (graceful) ===
 
 

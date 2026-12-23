@@ -136,6 +136,9 @@ def pack(
     (output / "README.md").write_text(PACK_README.format(name=name))
 
     # 7. Build the wheel (optional)
+    # Remove setuptools' in-tree build/ from an earlier pack: a stale
+    # build/lib copy can break the build or leak old files into the wheel.
+    shutil.rmtree(output / "build", ignore_errors=True)
     wheel_path = None
     try:
         subprocess.run(

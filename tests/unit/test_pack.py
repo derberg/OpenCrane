@@ -271,6 +271,28 @@ def test_pack_preserves_user_deps_on_rerun(pack_dir, monkeypatch):
     assert "milvus-lite>=2.4.0,<3.0.0" in result
 
 
+@pytest.mark.unit
+def test_pack_copies_milvus_lite_3_db_directory(tmp_path, monkeypatch):
+    """Milvus Lite 3 stores the database as a directory; a re-pack drops stale files."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("opencrane.pack.importlib.metadata.version", lambda _pkg: "0.17.0")
+    monkeypatch.setattr("opencrane.pack.subprocess.run", lambda *a, **kw: None)
+    db_dir = tmp_path / ".opencrane" / "milvus.db"
+    (db_dir / "collections").mkdir(parents=True)
+    (db_dir / "collections" / "segment").write_bytes(b"v1")
+    (tmp_path / ".opencrane" / "chunks.json").write_text("[]")
+
+    output_dir, _ = pack(name="test-mcp")
+    packed = output_dir / "test_mcp" / "data" / "milvus.db"
+    assert (packed / "collections" / "segment").read_bytes() == b"v1"
+
+    (db_dir / "collections" / "segment").unlink()
+    (db_dir / "collections" / "segment2").write_bytes(b"v2")
+    pack(name="test-mcp")
+    assert not (packed / "collections" / "segment").exists()
+    assert (packed / "collections" / "segment2").read_bytes() == b"v2"
+
+
 # === Wheel build failure (graceful) ===
 
 

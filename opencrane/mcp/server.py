@@ -276,7 +276,17 @@ def _connect_milvus(connect_timeout: float | None = None):
         with _service_init_lock:
             if _milvus_service is None:
                 kwargs = {"connect_timeout": connect_timeout} if connect_timeout is not None else {}
-                _milvus_service = MilvusService(**kwargs)
+                service = MilvusService(**kwargs)
+                # Milvus Lite 3 does not keep a collection loaded across
+                # processes, and a released collection rejects every search and
+                # lookup. Loading a loaded collection is a no-op. A failed load
+                # is left to the first search, which reports the error.
+                try:
+                    if service.client.has_collection(service.collection_name):
+                        service.load_collection()
+                except Exception as exc:
+                    logger.warning(f"Could not load the Milvus collection: {exc}")
+                _milvus_service = service
     return _milvus_service
 
 

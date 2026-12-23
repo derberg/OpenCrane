@@ -107,7 +107,11 @@ def pack(
     (module_dir / "__main__.py").write_text(PACK_MAIN_PY)
 
     # Copy data files
-    shutil.copy2(milvus_db, data_dir / "milvus.db")
+    # Milvus Lite 3 stores the database as a directory, Milvus Lite 2 as one file.
+    # Remove a directory that an earlier pack left, so no stale segment is packed.
+    shutil.rmtree(data_dir / "milvus.db", ignore_errors=True)
+    copy_db = shutil.copytree if milvus_db.is_dir() else shutil.copy2
+    copy_db(milvus_db, data_dir / "milvus.db")
     shutil.copy2(chunks_json, data_dir / "chunks.json")
 
     # Copy metadata-schema.md from the installed package

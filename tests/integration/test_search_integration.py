@@ -25,10 +25,10 @@ from opencrane.shared.models.vector_chunk import VectorChunk
 
 
 @pytest.fixture
-def temp_milvus_db():
+def temp_milvus_db(tmp_path):
     """Create a temporary Milvus Lite database for testing."""
-    with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as f:
-        db_path = f.name
+    # Milvus Lite 3 creates the database as a directory, so the path must not exist yet.
+    db_path = str(tmp_path / "milvus.db")
 
     # Set environment variable for Milvus Lite
     original_env = os.environ.get('MILVUS_DB_PATH')
@@ -41,12 +41,6 @@ def temp_milvus_db():
         os.environ['MILVUS_DB_PATH'] = original_env
     else:
         os.environ.pop('MILVUS_DB_PATH', None)
-
-    # Remove temp file
-    try:
-        os.unlink(db_path)
-    except:
-        pass
 
 
 @pytest.fixture
@@ -253,15 +247,14 @@ class TestSearchIntegration:
 
 
 @pytest.mark.integration
-def test_milvus_hit_object_structure():
+def test_milvus_hit_object_structure(tmp_path):
     """Document the actual structure of Milvus Hit objects.
 
     This test exists to detect when Milvus library updates change the Hit structure.
     """
     from pymilvus import MilvusClient
 
-    with tempfile.NamedTemporaryFile(suffix='.db', delete=False) as f:
-        db_path = f.name
+    db_path = str(tmp_path / "milvus.db")
 
     try:
         client = MilvusClient(uri=db_path)
@@ -325,10 +318,7 @@ def test_milvus_hit_object_structure():
         assert 'id' in entity or 'chunk_id' in entity, "Entity should contain id or chunk_id"
 
     finally:
-        try:
-            os.unlink(db_path)
-        except:
-            pass
+        client.close()
 
 
 if __name__ == '__main__':

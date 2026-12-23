@@ -31,13 +31,8 @@ dependencies = [
     # unpinned transitive dep of sentence-transformers, so it otherwise floats to the
     # latest release. Remove once the model's remote code works on transformers >=5.17.
     "transformers<5.17",
-    "pymilvus[milvus_lite]>=2.5,<2.6",
-    "milvus-lite>=2.4.0,<3.0.0",
-    # milvus-lite 2.x imports pkg_resources at connect time, and pymilvus's unbounded
-    # `setuptools>69` dep resolves to >=82, where pkg_resources was removed. The <81 cap
-    # follows setuptools' own guidance ("pin to Setuptools<81"; 81 only deprecates it).
-    # Remove once pymilvus>=2.6 / milvus-lite>=3 (no pkg_resources usage) is adopted.
-    "setuptools<81",
+    "pymilvus[milvus_lite]>=3.0.7,<4",
+    "milvus-lite>=3.2,<4",
     "click>=8.0",
 ]
 

@@ -125,14 +125,14 @@ The server needs no setting, because it reads the query prompt from the index.
 
 ## Embedding settings in the index
 
-The server must embed each query with the model and query prompt that match the indexed chunks. A different model of the same vector size, or a missing query prompt, gives poor results and no error. To prevent this, `opencrane index` records the following values in the collection schema description:
+The server must embed each query with the model and query prompt that match the indexed chunks. A different model of the same vector size, or a missing query prompt, gives poor results and no error. To prevent this, `opencrane index` records the following values in the collection schema description and in a collection property:
 
 - The embedding model
 - The document prompt
 - The query prompt
 - The vector size
 
-The schema description is the place that both Milvus Lite and a Milvus server persist. Milvus Lite drops collection properties.
+A Milvus server keeps both. Milvus Lite 3 keeps only the property, and an index that an older OpenCrane release built has the values only in the description, so the server reads the description first and then the property.
 
 At startup, the server resolves `EMBEDDING_MODEL` and `EMBEDDING_QUERY_PROMPT` with the following rules:
 

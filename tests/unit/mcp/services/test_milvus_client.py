@@ -2,7 +2,7 @@
 
 import pytest
 from unittest.mock import Mock, patch, ANY, call
-from opencrane.mcp.services.milvus_client import MilvusService
+from opencrane.mcp.services.milvus_client import LITE_GRPC_OPTIONS, MilvusService
 from opencrane.shared.models.vector_chunk import VectorChunk
 
 
@@ -19,7 +19,7 @@ class TestMilvusService:
         service = MilvusService()
 
         assert service.uri == '/tmp/milvus_test.db'
-        mock_client_class.assert_called_once_with(uri='/tmp/milvus_test.db')
+        mock_client_class.assert_called_once_with(uri='/tmp/milvus_test.db', grpc_options=LITE_GRPC_OPTIONS)
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_init_connection_failure(self, mock_client_class):
@@ -460,7 +460,18 @@ class TestMilvusService:
         service = MilvusService()
 
         assert service.uri == "/tmp/explicit.db"
-        mock_client_class.assert_called_once_with(uri="/tmp/explicit.db")
+        mock_client_class.assert_called_once_with(uri="/tmp/explicit.db", grpc_options=LITE_GRPC_OPTIONS)
+
+    @patch('opencrane.mcp.services.milvus_client.MilvusClient')
+    def test_init_rejects_milvus_lite_2_db_file(self, mock_client_class, monkeypatch, tmp_path):
+        """Milvus Lite 3 cannot open the single file that Milvus Lite 2 wrote."""
+        db_file = tmp_path / "milvus.db"
+        db_file.write_bytes(b"lite 2 database")
+        monkeypatch.setenv("MILVUS_DB_PATH", str(db_file))
+
+        with pytest.raises(RuntimeError, match="Milvus Lite 2 database.*opencrane index"):
+            MilvusService()
+        mock_client_class.assert_not_called()
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_init_defaults_to_lite_without_db_path_or_host(self, mock_client_class, monkeypatch):
@@ -471,7 +482,7 @@ class TestMilvusService:
         service = MilvusService()
 
         assert service.uri == ".opencrane/milvus.db"
-        mock_client_class.assert_called_once_with(uri=".opencrane/milvus.db")
+        mock_client_class.assert_called_once_with(uri=".opencrane/milvus.db", grpc_options=LITE_GRPC_OPTIONS)
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_get_chunk_found(self, mock_client_class):

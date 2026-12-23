@@ -324,7 +324,7 @@ The image build reads the embedding model from `embeddings.json`, which records 
 `EMBEDDING_DTYPE` and `EMBEDDING_DEVICE` set the precision and the device of the embedding model. Only the server uses them, so set them when you start the container, for example with `{container_tool} run -e EMBEDDING_DTYPE=bfloat16`. A build argument with the same name only sets the default value in the image. The compose file passes both from your shell as build arguments. A variable that you set when you start the container overrides the value from the build.
 
 > [!CAUTION]
-> Do not mount a volume over `/app/milvus_data`. Milvus Lite cannot open a database file on a bind mount and fails with `Open local milvus failed`. Use the database that the image build creates.
+> Do not mount a volume over `/app/milvus_data`. The volume hides the database that the image build creates.
 
 ### Configure health checks
 

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.38.0](https://github.com/derberg/OpenCrane/compare/v0.37.2...v0.38.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* Milvus Lite 3 cannot open a database that Milvus Lite 2 wrote, so OpenCrane stops with an error on an old database. Delete `.opencrane/milvus.db` and run `opencrane index` to rebuild it. `milvus.db` is now a directory instead of a single file, so update any script or Dockerfile that copies it as a file. A server built with `opencrane pack` holds a Milvus Lite 2 database but allows newer OpenCrane releases, so a new install of that package stops working. Run `opencrane index`, then `opencrane pack` with a higher `--version`, and publish the package again.
+
+### Features
+
+* upgrade to pymilvus 3 and milvus-lite 3 ([#124](https://github.com/derberg/OpenCrane/issues/124)) ([eb99b91](https://github.com/derberg/OpenCrane/commit/eb99b911a44a0868267ccf1d7266a34bf7140763))
+
 ## [0.37.2](https://github.com/derberg/OpenCrane/compare/v0.37.1...v0.37.2) (2026-12-14)
 
 

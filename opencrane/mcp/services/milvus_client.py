@@ -295,8 +295,9 @@ class MilvusService:
                 # Given index_params, create_collection waits for each index and
                 # cannot be told not to. The wait calls AllocTimestamp, which
                 # Milvus Lite does not implement, so its in-process server logs
-                # an error traceback for every index. Lite builds an index
-                # before CreateIndex returns, so there is nothing to wait for.
+                # an error traceback for every index. Lite builds an index during
+                # CreateIndex or the load that follows and always reports it as
+                # finished, so there is nothing to wait for.
                 self.client.create_collection(
                     collection_name=self.collection_name,
                     schema=schema,

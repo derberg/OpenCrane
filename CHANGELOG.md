@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.42.0](https://github.com/derberg/OpenCrane/compare/v0.41.0...v0.42.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* `search_docs` and the lookup tools return an `isError` result when a Milvus query fails, where they returned an empty or not-found result before. Handle the error in your client. To search during a Milvus outage, use the `keyword` search mode. `MilvusService.search` no longer takes `raise_on_error`, because it always raises.
+
+### Bug Fixes
+
+* return an error instead of empty results when a Milvus query fails ([#137](https://github.com/derberg/OpenCrane/issues/137)) ([284dcc0](https://github.com/derberg/OpenCrane/commit/284dcc09addda5670dcb9eb275dd0261bc16b652))
+
 ## [0.41.0](https://github.com/derberg/OpenCrane/compare/v0.40.0...v0.41.0) (2026-12-24)
 
 

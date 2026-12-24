@@ -383,6 +383,16 @@ def test_text_report_when_no_result_has_a_score(index):
     assert text.splitlines()[1].split()[:3] == ["keyword", "-", "-"]
 
 
+def test_text_report_counts_questions_without_results_when_a_cutoff_is_set(index, monkeypatch):
+    questions = _questions(("first", ["a"]), ("empty", ["a"]), ("empty", []))
+    title = "Questions without results:"
+    assert title not in ev.format_report(ev.evaluate(questions, [1], ["semantic"]))
+    monkeypatch.setenv("SEMANTIC_MIN_SCORE", "0.7")
+    text = ev.format_report(ev.evaluate(questions, [1], ["semantic", "hybrid"]))
+    assert f"{title}\n  semantic: answerable 1 of 2; no answer 1 of 1\n  hybrid: answerable 1 of 2" in text
+    assert "no answer" not in ev.format_report(ev.evaluate(questions[:2], [1], ["semantic"]))
+
+
 def test_side_by_side_report(index):
     baseline = ev.evaluate(QUESTIONS, [3], ["keyword"])
     baseline["runs"]["keyword"]["mrr"] = 0.123

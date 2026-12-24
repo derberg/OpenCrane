@@ -333,6 +333,23 @@ def test_alpha_description_with_reranker_minmax(monkeypatch, reranker_state):
     assert "come from the reranker" in _alpha_description(monkeypatch, "minmax")
 
 
+def test_cross_encoder_waits_before_it_retries_a_failed_load(monkeypatch):
+    """Each failed load can take long, so searches must not repeat it one by one."""
+    now = [1000.0]
+    monkeypatch.setattr("opencrane.mcp.services.reranker.time.monotonic", lambda: now[0])
+    model = MagicMock()
+    model.predict.return_value = [0.3]
+    rr = CrossEncoderReranker("m")
+    with patch("sentence_transformers.CrossEncoder", side_effect=[OSError("offline"), model]) as ce:
+        for _ in range(2):
+            with pytest.raises(OSError, match="offline"):
+                rr.rerank("q", [_cand("a")])
+        assert ce.call_count == 1
+        now[0] += 300
+        assert rr.rerank("q", [_cand("a")])[0]["distance"] == 0.3
+    assert ce.call_count == 2
+
+
 def test_cross_encoder_concurrent_first_use_loads_model_once():
     import threading
     import time

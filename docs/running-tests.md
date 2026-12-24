@@ -65,3 +65,17 @@ The `--check-coverage` flag measures the coverage of the `opencrane` package and
 By default, the flag adds `--cov=opencrane --cov-report=term`. A `--cov=` or `--cov-report=` option that you pass replaces the matching default. The check measures the whole package, so a check on part of the test suite usually fails.
 
 The continuous integration (CI) workflow in `.github/workflows/test-coverage.yml` runs `./pytest.sh --check-coverage --cov-report=term-missing` on Python 3.11 for every pull request to `main`.
+
+## Check the retrieval quality
+
+Every pull request to `main` also runs `scripts/eval-gate.sh`. The script indexes the invented documentation in `tests/fixtures/eval/` with a small embedding model. It then runs [`opencrane eval`](../README.md#measure-the-search-quality-with-opencrane-eval) and fails when a score is below its minimum. The first run downloads the model from Hugging Face.
+
+To run the check on your machine, run the following command:
+
+```bash
+scripts/eval-gate.sh
+```
+
+The script passes extra arguments to `opencrane eval`, for example `--json {PATH}`. The minimum scores are in the script.
+
+The check finds large ranking errors, such as a wrong order after the hybrid merge. A change that affects one question can still pass. When you add a question, invent it. Never add a question from a real user.

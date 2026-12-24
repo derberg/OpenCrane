@@ -368,8 +368,13 @@ class MilvusService:
         source_files: Optional[List[str]] = None,
         source_names: Optional[List[str]] = None,
         metadata_contains: Optional[List[str]] = None,
+        raise_on_error: bool = False,
     ) -> List[Dict]:
-        """Search for similar chunks with optional scalar and metadata filters."""
+        """Search for similar chunks with optional scalar and metadata filters.
+
+        A Milvus error is logged and gives an empty list, unless
+        ``raise_on_error`` is set.
+        """
         logger.info(
             f"Searching with limit {limit}, chunk_types: {chunk_types}, source_files: {source_files}, source_names: {source_names}, metadata_contains: {metadata_contains}"
         )
@@ -471,6 +476,8 @@ class MilvusService:
 
             return formatted_hits
         except Exception as e:
+            if raise_on_error:
+                raise
             logger.error(f"Search failed: {e}")
             return []  # Return empty list instead of None on error
 

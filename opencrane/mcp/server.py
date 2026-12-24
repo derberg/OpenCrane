@@ -10,6 +10,7 @@ import re
 import threading
 import time
 import yaml
+from functools import partial
 from pathlib import Path
 from typing import List
 from mcp import Tool
@@ -1109,6 +1110,185 @@ async def search_docs(arguments: dict) -> list[TextContent]:
     return await _search_documentation_impl(arguments)
 
 
+SEARCH_MODES = ("semantic", "keyword", "hybrid")
+
+
+async def rank_chunks(
+    query: str,
+    *,
+    limit: int,
+    search_mode: str = "hybrid",
+    alpha: float | None = None,
+    chunk_types: list[str] | None = None,
+    source_names: list[str] | None = None,
+    metadata_contains: list[str] | None = None,
+    reranker=None,
+    raise_on_error: bool = False,
+) -> list[dict]:
+    """Return the result slots of ``search_docs``, best first, before text formatting.
+
+    ``opencrane eval`` scores this function, so its numbers describe what MCP
+    clients get. List items and table rows that share a parent are already
+    grouped into one slot, so there can be fewer slots than ``limit``.
+
+    SECURITY: this applies no source policy. A caller that serves someone else
+    passes the ``source_names`` that ``resolve_allowed_sources`` returned, and
+    never calls it with an empty list, which would disable the filter.
+
+    ``raise_on_error=True`` also raises the Milvus and reranker errors that a
+    served search logs and replaces with an empty or unreranked result.
+    """
+    config = get_config()
+    if alpha is None:
+        alpha = max(0.0, min(1.0, config.hybrid_alpha))
+    strict = {"raise_on_error": True} if raise_on_error else {}
+    # A reranker gets RERANK_DEPTH candidates (never fewer than limit) so it can
+    # promote chunks the first stage ranked below the cut.
+    # Capped like the hybrid pool: Milvus rejects a topk above 16384.
+    fetch_limit = (
+        min(max(limit, config.rerank_depth), MAX_HYBRID_CANDIDATE_POOL)
+        if reranker is not None
+        else limit
+    )
+
+    def _semantic_results(arm_limit: int = fetch_limit) -> list[dict]:
+        embeddings_service = get_embeddings_service()
+        query_text = format_query(
+            query,
+            _query_prompt(),
+            model=embeddings_service.model,
+            model_name=getattr(embeddings_service, "model_name", None),
+        )
+        query_embedding = encode_query(embeddings_service.model, [query_text])
+        if hasattr(query_embedding, 'tolist'):
+            query_embedding = query_embedding.tolist()
+        query_vec = query_embedding[0]
+
+        milvus_service = get_milvus_service()
+        return milvus_service.search(
+            query_vec,
+            limit=arm_limit,
+            chunk_types=chunk_types,
+            source_names=source_names,
+            metadata_contains=metadata_contains,
+            **strict,
+        )
+
+    def _keyword_results(arm_limit: int = fetch_limit) -> list[dict]:
+        keyword_service = get_keyword_service()
+        return keyword_service.search(
+            query,
+            limit=arm_limit,
+            chunk_types=chunk_types,
+            source_names=source_names,
+            metadata_contains=metadata_contains,
+        )
+
+    async def _rerank(candidates: list[dict]) -> list[dict]:
+        # Rerank stage: runs on the final candidate list of every mode (after
+        # hybrid fusion), then cuts to limit. No reranker = pass-through.
+        if reranker is None or not candidates:
+            return candidates
+        loop = asyncio.get_event_loop()
+        return await loop.run_in_executor(None, partial(apply_reranker, reranker, query, candidates, limit, **strict))
+
+    if search_mode == "semantic":
+        results = _semantic_results()
+        if results is None:
+            results = []
+        ranked = await _rerank(results)
+    elif search_mode == "keyword":
+        results = _keyword_results()
+        if results is None:
+            results = []
+        ranked = await _rerank(results)
+    else:
+        # Fetch a wider candidate pool per arm so a chunk ranked just below
+        # `limit` by both arms can still win after fusion; never below
+        # fetch_limit, so a reranker sees RERANK_DEPTH fused candidates.
+        pool = min(max(fetch_limit, config.hybrid_candidate_pool), MAX_HYBRID_CANDIDATE_POOL)
+        loop = asyncio.get_event_loop()
+        sem, key = await asyncio.gather(
+            loop.run_in_executor(None, _semantic_results, pool),
+            loop.run_in_executor(None, _keyword_results, pool),
+        )
+
+        # Handle None results
+        if sem is None:
+            sem = []
+        if key is None:
+            key = []
+        # Keyword search pads its results with score-0 chunks that match no
+        # query term. They carry no keyword signal, yet RRF would give them
+        # rank credit, and min-max would score them all 1.0 when nothing matched.
+        key = [r for r in key if float(r.get("distance", 0.0)) > 0]
+
+        # Normalize scores and merge by chunk_id
+        def _normalize(rs: list[dict]) -> dict[str, float]:
+            if not rs:
+                return {}
+            scores = [float(r.get("distance", 0.0)) for r in rs]
+            min_s, max_s = min(scores), max(scores)
+            spread = max_s - min_s
+            if spread == 0:
+                return {r.get("chunk_id"): 1.0 for r in rs}
+            return {r.get("chunk_id"): (float(r.get("distance", 0.0)) - min_s) / spread for r in rs}
+
+        def _rrf(rs: list[dict]) -> dict[str, float]:
+            # 1 / (k + rank), rank 1-based by descending score; a duplicate
+            # chunk_id keeps its best (first) rank.
+            ordered = sorted(rs, key=lambda r: float(r.get("distance", 0.0)), reverse=True)
+            out: dict[str, float] = {}
+            for rank, r in enumerate(ordered, 1):
+                out.setdefault(r.get("chunk_id"), 1.0 / (rrf_k + rank))
+            return out
+
+        fusion = config.hybrid_fusion
+        rrf_k = _effective_rrf_k(config)
+        if fusion == "rrf":
+            # Weighted RRF: alpha weights the semantic arm, (1 - alpha) the
+            # keyword arm. Scaled by 2 so alpha=0.5 equals classic RRF.
+            sem_norm, key_norm = _rrf(sem), _rrf(key)
+            sem_w, key_w = 2 * alpha, 2 * (1 - alpha)
+        else:
+            if fusion != "minmax":
+                logger.warning(f"Unknown HYBRID_FUSION '{fusion}', using 'minmax'")
+            sem_norm, key_norm = _normalize(sem), _normalize(key)
+            sem_w, key_w = alpha, 1 - alpha
+        ids = set(sem_norm.keys()) | set(key_norm.keys())
+
+        # For assembling final objects, index originals by id
+        def _by_id(rs: list[dict]) -> dict[str, dict]:
+            if not rs:
+                return {}
+            return {r.get("chunk_id"): r for r in rs if r.get("chunk_id")}
+
+        sem_map = _by_id(sem)
+        key_map = _by_id(key)
+
+        combined: List[dict] = []
+        for cid in ids:
+            s = sem_norm.get(cid, 0.0)
+            k = key_norm.get(cid, 0.0)
+            score = sem_w * s + key_w * k
+            # Prefer semantic record, else keyword
+            rec = sem_map.get(cid) or key_map.get(cid)
+            if not rec:
+                continue
+            out = dict(rec)
+            out["distance"] = score
+            combined.append(out)
+
+        # chunk_id breaks ties, which RRF produces often, so the order does
+        # not depend on set iteration and stays stable across restarts.
+        combined.sort(key=lambda r: (-r.get("distance", 0), str(r.get("chunk_id"))))
+        ranked = await _rerank(combined[:fetch_limit])
+
+    # Collapse list_item hits that share a list_id into one slot each, then
+    # table_row hits that share a table_id.
+    return _group_table_row_results(_group_list_item_results(ranked))
+
+
 async def _search_documentation_impl(
     arguments: dict, *, raise_on_error: bool = False, rerank: bool = True
 ) -> list[TextContent]:
@@ -1159,15 +1339,7 @@ async def _search_documentation_impl(
     metadata_contains = arguments.get("metadata_contains")
     search_mode = arguments.get("search_mode", "hybrid")
     alpha = max(0.0, min(1.0, float(arguments.get("alpha", get_config().hybrid_alpha))))
-    # Optional reranker: fetch RERANK_DEPTH candidates (never fewer than limit) so
-    # it can promote chunks the first stage ranked below the cut.
-    # Capped like the hybrid pool: Milvus rejects a topk above 16384.
     reranker = get_reranker() if rerank else None
-    fetch_limit = (
-        min(max(limit, get_config().rerank_depth), MAX_HYBRID_CANDIDATE_POOL)
-        if reranker is not None
-        else limit
-    )
 
     logger.info(
         f"   📖 search: query=\"{query}\" mode={search_mode} limit={limit} "
@@ -1181,10 +1353,6 @@ async def _search_documentation_impl(
                 text = f"No results. {_access_note()}" if restricted else "No results found."
                 return [TextContent(type="text", text=text)]
 
-            # Collapse list_item hits that share a list_id into one slot each.
-            results = _group_list_item_results(results)
-            # Collapse table_row hits that share a table_id into one slot each.
-            results = _group_table_row_results(results)
             logger.info(f"   📖 search: {len(results)} results found (after list grouping)")
 
             formatted: list[TextContent] = []
@@ -1259,141 +1427,18 @@ async def _search_documentation_impl(
                 formatted.append(TextContent(type="text", text=_access_note()))
             return formatted
 
-        def _semantic_results(arm_limit: int = fetch_limit) -> list[dict]:
-            embeddings_service = get_embeddings_service()
-            query_text = format_query(
-                query,
-                _query_prompt(),
-                model=embeddings_service.model,
-                model_name=getattr(embeddings_service, "model_name", None),
-            )
-            query_embedding = encode_query(embeddings_service.model, [query_text])
-            if hasattr(query_embedding, 'tolist'):
-                query_embedding = query_embedding.tolist()
-            query_vec = query_embedding[0]
-
-            milvus_service = get_milvus_service()
-            return milvus_service.search(
-                query_vec,
-                limit=arm_limit,
-                chunk_types=chunk_types,
-                source_names=source_names,
-                metadata_contains=metadata_contains,
-            )
-
-        def _keyword_results(arm_limit: int = fetch_limit) -> list[dict]:
-            keyword_service = get_keyword_service()
-            return keyword_service.search(
-                query,
-                limit=arm_limit,
-                chunk_types=chunk_types,
-                source_names=source_names,
-                metadata_contains=metadata_contains,
-            )
-
-        async def _rerank(candidates: list[dict]) -> list[dict]:
-            # Rerank stage: runs on the final candidate list of every mode (after
-            # hybrid fusion), then cuts to limit. No reranker = pass-through.
-            if reranker is None or not candidates:
-                return candidates
-            loop = asyncio.get_event_loop()
-            return await loop.run_in_executor(None, apply_reranker, reranker, query, candidates, limit)
-
-        if search_mode == "semantic":
-            results = _semantic_results()
-            if results is None:
-                results = []
-            return _format(await _rerank(results))
-        elif search_mode == "keyword":
-            results = _keyword_results()
-            if results is None:
-                results = []
-            return _format(await _rerank(results))
-        elif search_mode == "hybrid":
-            config = get_config()
-            # Fetch a wider candidate pool per arm so a chunk ranked just below
-            # `limit` by both arms can still win after fusion; never below
-            # fetch_limit, so a reranker sees RERANK_DEPTH fused candidates.
-            pool = min(max(fetch_limit, config.hybrid_candidate_pool), MAX_HYBRID_CANDIDATE_POOL)
-            loop = asyncio.get_event_loop()
-            sem, key = await asyncio.gather(
-                loop.run_in_executor(None, _semantic_results, pool),
-                loop.run_in_executor(None, _keyword_results, pool),
-            )
-            
-            # Handle None results
-            if sem is None:
-                sem = []
-            if key is None:
-                key = []
-            # Keyword search pads its results with score-0 chunks that match no
-            # query term. They carry no keyword signal, yet RRF would give them
-            # rank credit, and min-max would score them all 1.0 when nothing matched.
-            key = [r for r in key if float(r.get("distance", 0.0)) > 0]
-
-            # Normalize scores and merge by chunk_id
-            def _normalize(rs: list[dict]) -> dict[str, float]:
-                if not rs:
-                    return {}
-                scores = [float(r.get("distance", 0.0)) for r in rs]
-                min_s, max_s = min(scores), max(scores)
-                spread = max_s - min_s
-                if spread == 0:
-                    return {r.get("chunk_id"): 1.0 for r in rs}
-                return {r.get("chunk_id"): (float(r.get("distance", 0.0)) - min_s) / spread for r in rs}
-
-            def _rrf(rs: list[dict]) -> dict[str, float]:
-                # 1 / (k + rank), rank 1-based by descending score; a duplicate
-                # chunk_id keeps its best (first) rank.
-                ordered = sorted(rs, key=lambda r: float(r.get("distance", 0.0)), reverse=True)
-                out: dict[str, float] = {}
-                for rank, r in enumerate(ordered, 1):
-                    out.setdefault(r.get("chunk_id"), 1.0 / (rrf_k + rank))
-                return out
-
-            fusion = config.hybrid_fusion
-            rrf_k = _effective_rrf_k(config)
-            if fusion == "rrf":
-                # Weighted RRF: alpha weights the semantic arm, (1 - alpha) the
-                # keyword arm. Scaled by 2 so alpha=0.5 equals classic RRF.
-                sem_norm, key_norm = _rrf(sem), _rrf(key)
-                sem_w, key_w = 2 * alpha, 2 * (1 - alpha)
-            else:
-                if fusion != "minmax":
-                    logger.warning(f"Unknown HYBRID_FUSION '{fusion}', using 'minmax'")
-                sem_norm, key_norm = _normalize(sem), _normalize(key)
-                sem_w, key_w = alpha, 1 - alpha
-            ids = set(sem_norm.keys()) | set(key_norm.keys())
-
-            # For assembling final objects, index originals by id
-            def _by_id(rs: list[dict]) -> dict[str, dict]:
-                if not rs:
-                    return {}
-                return {r.get("chunk_id"): r for r in rs if r.get("chunk_id")}
-
-            sem_map = _by_id(sem)
-            key_map = _by_id(key)
-
-            combined: List[dict] = []
-            for cid in ids:
-                s = sem_norm.get(cid, 0.0)
-                k = key_norm.get(cid, 0.0)
-                score = sem_w * s + key_w * k
-                # Prefer semantic record, else keyword
-                rec = sem_map.get(cid) or key_map.get(cid)
-                if not rec:
-                    continue
-                out = dict(rec)
-                out["distance"] = score
-                combined.append(out)
-
-            # chunk_id breaks ties, which RRF produces often, so the order does
-            # not depend on set iteration and stays stable across restarts.
-            combined.sort(key=lambda r: (-r.get("distance", 0), str(r.get("chunk_id"))))
-            return _format(await _rerank(combined[:fetch_limit]))
-        else:
+        if search_mode not in SEARCH_MODES:
             return [TextContent(type="text", text=f"Invalid search_mode: {search_mode}")]
-
+        return _format(await rank_chunks(
+            query,
+            limit=limit,
+            search_mode=search_mode,
+            alpha=alpha,
+            chunk_types=chunk_types,
+            source_names=source_names,
+            metadata_contains=metadata_contains,
+            reranker=reranker,
+        ))
 
     except Exception as e:
         if raise_on_error:

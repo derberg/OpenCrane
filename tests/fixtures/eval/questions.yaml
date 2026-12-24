@@ -1,0 +1,49 @@
+# Labeled questions for the retrieval gate (scripts/eval-gate.sh). Every
+# document and question here is invented: never add a real user question.
+- query: How do I rotate the signing keys?
+  expected: https://docs.example.com/security/signing-keys#rotate-the-signing-keys
+- query: how can I take away an application's access to the management API
+  expected: https://docs.example.com/security/api-keys
+- query: Do brokers need a restart when the certificate is replaced?
+  expected: https://docs.example.com/security/tls-certificates
+- query: only allow clients that present their own certificate
+  expected: https://docs.example.com/security/tls-certificates
+- query: LMQ-429
+  expected:
+    - https://docs.example.com/operations/rate-limits
+    - https://docs.example.com/reference/error-codes
+- query: How much memory does one more connected client cost?
+  expected: https://docs.example.com/operations/connection-limits
+- query: my clients get disconnected when they are quiet for a minute
+  expected: https://docs.example.com/operations/connection-limits
+- query: Are private keys included in a snapshot?
+  expected: https://docs.example.com/operations/backups
+- query: Can I keep publishing while a snapshot is copied back?
+  expected: https://docs.example.com/operations/restore
+- query: go back to the previous version after an upgrade
+  expected: https://docs.example.com/operations/upgrade
+- query: Which release replaced shared subscriptions?
+  expected: https://docs.example.com/release-notes
+- query: How long does a topic keep old messages?
+  expected: https://docs.example.com/topics/retention
+- query: retention.bytes
+  expected: https://docs.example.com/topics/retention
+- query: What happens to a message that keeps failing in the consumer?
+  expected: https://docs.example.com/topics/dead-letter
+- query: read a topic again from the beginning
+  expected: https://docs.example.com/topics/consumer-groups
+- query: lantern_consumer_lag
+  expected: https://docs.example.com/monitoring/metrics
+- query: warn me before the storage volume is full
+  expected: https://docs.example.com/monitoring/alerts
+- query: Can I lower the number of partitions later?
+  expected: https://docs.example.com/reference/topic-resource
+- query: keep only the newest message for each key
+  expected: https://docs.example.com/reference/topic-resource
+- query: What does it mean when a partition has no leader?
+  expected: https://docs.example.com/reference/error-codes
+# The documents hold no answer to these.
+- query: How do I bake sourdough bread?
+  expected: []
+- query: Does LanternMQ have a mobile app?
+  expected: []

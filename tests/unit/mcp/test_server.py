@@ -963,6 +963,18 @@ def test_get_indexed_chunk_types_caches(monkeypatch):
     assert svc.distinct_chunk_types.call_count == 1
 
 
+def test_get_indexed_chunk_types_reads_again_after_an_error(monkeypatch):
+    """A failed read is not cached, so the tools come back without a restart."""
+    import opencrane.mcp.server as server_module
+
+    server_module._chunk_types_cache = None
+    svc = _mock_milvus_types(monkeypatch, [])
+    svc.distinct_chunk_types.side_effect = [RuntimeError("milvus down"), {"prose"}]
+
+    assert server_module._get_indexed_chunk_types() == set()
+    assert server_module._get_indexed_chunk_types() == {"prose"}
+
+
 def test_failed_collection_load_raises(monkeypatch):
     """A collection that cannot be loaded raises instead of serving empty results."""
     import opencrane.mcp.server as server_module

@@ -154,7 +154,7 @@ def test_search_tool_advertises_custom_types():
          patch.object(mcp_server, "_get_source_keys", return_value=[]), \
          patch.object(mcp_server, "_get_source_topics", return_value=[]):
         tool = _build_search_tool()
-    prop = tool.inputSchema["properties"]["chunk_types"]
+    prop = tool.input_schema["properties"]["chunk_types"]
     assert prop["items"]["enum"] == ["my_type", "prose"]
     assert "my_type" in prop["description"]
 

@@ -257,8 +257,6 @@ class OpenCraneAuthProvider(
         return self._clients.get(client_id)
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
-        if not client_info.client_id:
-            client_info.client_id = secrets.token_urlsafe(16)
         self._clients[client_info.client_id] = client_info
 
     # -- authorize -> login form --------------------------------------------

@@ -1,8 +1,8 @@
-"""Select and build the FastMCP auth kwargs from a parsed :class:`AuthConfig`.
+"""Select and build the HTTP server auth kwargs from a parsed :class:`AuthConfig`.
 
-This is the single seam between OpenCrane's auth configuration and FastMCP's
-constructor: :func:`build_fastmcp_auth` maps an :class:`AuthConfig` to the keyword
-arguments that get splatted into ``FastMCP(...)``.
+This is the single seam between OpenCrane's auth configuration and the MCP SDK's
+HTTP app: :func:`build_fastmcp_auth` maps an :class:`AuthConfig` to the keyword
+arguments that get splatted into ``streamable_http_app(...)``.
 
 * ``type == "none"``: return ``{}`` — the app is open, no auth routes are mounted.
 * ``type == "custom"``: load ``OpenCraneConfig`` via ``load_config(None)`` and read
@@ -37,7 +37,7 @@ logger = logging.getLogger(__name__)
 
 
 def build_fastmcp_auth(auth_config: AuthConfig, resource_url_suffix: str = "") -> dict:
-    """Return the ``FastMCP(...)`` kwargs implementing ``auth_config`` (fail-closed).
+    """Return the ``streamable_http_app(...)`` kwargs implementing ``auth_config`` (fail-closed).
 
     Args:
         auth_config: The parsed auth configuration.
@@ -49,7 +49,7 @@ def build_fastmcp_auth(auth_config: AuthConfig, resource_url_suffix: str = "") -
             resource metadata and ``WWW-Authenticate`` challenge are scoped to it.
 
     Returns:
-        A dict of kwargs to splat into ``FastMCP(...)``. Empty for open modes.
+        A dict of kwargs to splat into ``streamable_http_app(...)``. Empty for open modes.
 
     Raises:
         AuthConfigError: For ``local`` or ``oauth`` mode when ``PUBLIC_URL`` is
@@ -74,6 +74,7 @@ def build_fastmcp_auth(auth_config: AuthConfig, resource_url_suffix: str = "") -
                 "auth": AuthSettings(
                     issuer_url=public_url,
                     resource_server_url=public_url,
+                    validate_token_resource=False,
                     client_registration_options=ClientRegistrationOptions(enabled=True),
                 ),
             }
@@ -89,6 +90,7 @@ def build_fastmcp_auth(auth_config: AuthConfig, resource_url_suffix: str = "") -
                 "auth": AuthSettings(
                     issuer_url=public_url,
                     resource_server_url=public_url,
+                    validate_token_resource=False,
                 ),
             }
         # Neither hook set: the config asked for auth that nothing provides.
@@ -117,6 +119,7 @@ def build_fastmcp_auth(auth_config: AuthConfig, resource_url_suffix: str = "") -
             "auth": AuthSettings(
                 issuer_url=public_url,
                 resource_server_url=public_url,
+                validate_token_resource=False,
                 client_registration_options=ClientRegistrationOptions(enabled=True),
             ),
         }
@@ -148,6 +151,7 @@ def build_fastmcp_auth(auth_config: AuthConfig, resource_url_suffix: str = "") -
             # issuer_url is the external IdP; resource_server_url is THIS endpoint.
             issuer_url=auth_config.oidc_issuer,
             resource_server_url=resource_server_url,
+            validate_token_resource=False,
             # No transport-level required_scopes: Layer-2 scope->sources handles
             # content authorization; requiring scopes here would over-restrict.
             required_scopes=None,

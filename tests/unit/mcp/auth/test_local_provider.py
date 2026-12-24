@@ -193,17 +193,6 @@ class TestClientRegistration:
         provider = _token_provider(monkeypatch)
         assert await provider.get_client("nope") is None
 
-    @pytest.mark.anyio
-    async def test_register_generates_id_when_missing(self, monkeypatch):
-        provider = _token_provider(monkeypatch)
-        client = OAuthClientInformationFull(
-            redirect_uris=[AnyUrl("https://client.example/callback")],
-            client_id="",
-        )
-        await provider.register_client(client)
-        assert client.client_id
-        assert await provider.get_client(client.client_id) is client
-
 
 # --------------------------------------------------------------------------- #
 # authorize — stores pending, returns /login redirect

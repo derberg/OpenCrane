@@ -3,7 +3,8 @@
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from mcp.types import CallToolRequest, CallToolRequestParams, TextContent
+from mcp import Client
+from mcp.types import TextContent
 
 from opencrane.mcp import server as s
 from opencrane.mcp.auth import runtime
@@ -31,8 +32,6 @@ def index(monkeypatch):
     monkeypatch.setattr(s, "_get_source_keys", lambda: [])
     monkeypatch.setattr(s, "_get_source_topics", lambda: [])
     monkeypatch.setattr(s, "_extra_tools", {})
-    # The SDK keeps the listed tools on the server object, across tests.
-    monkeypatch.setattr(s.app, "_tool_cache", {})
     monkeypatch.setattr(s, "get_reranker", lambda: None)
     monkeypatch.setattr(s, "get_milvus_service", lambda: milvus)
     monkeypatch.setattr(runtime, "resolve_allowed_sources", lambda requested=None: requested)
@@ -40,7 +39,7 @@ def index(monkeypatch):
 
 
 def _lowlevel(transport):
-    return s.app if transport == "stdio" else build_app()._mcp_server
+    return s.app if transport == "stdio" else build_app()._server
 
 
 async def _tools(transport):
@@ -48,11 +47,9 @@ async def _tools(transport):
 
 
 async def _call(transport, name, arguments):
-    """Send tools/call through the SDK's request handler and return the CallToolResult."""
-    request = CallToolRequest(
-        method="tools/call", params=CallToolRequestParams(name=name, arguments=arguments)
-    )
-    return (await _lowlevel(transport).request_handlers[CallToolRequest](request)).root
+    """Send tools/call through an SDK client and return the CallToolResult."""
+    async with Client(_lowlevel(transport)) as client:
+        return await client.call_tool(name, arguments)
 
 
 def test_instructions_are_sent_on_initialize(transport):
@@ -68,8 +65,8 @@ async def test_every_builtin_tool_has_title_and_annotations(transport):
     assert {t.name for t in tools} == s.BUILTIN_TOOL_NAMES
     for tool in tools:
         assert tool.title, tool.name
-        assert tool.annotations.readOnlyHint is True, tool.name
-        assert tool.annotations.openWorldHint is False, tool.name
+        assert tool.annotations.read_only_hint is True, tool.name
+        assert tool.annotations.open_world_hint is False, tool.name
 
 
 @pytest.mark.anyio
@@ -100,7 +97,7 @@ async def test_extra_tools_get_no_annotations(transport, monkeypatch):
 @pytest.mark.anyio
 async def test_invalid_arguments_are_errors(transport, name, arguments, text):
     result = await _call(transport, name, arguments)
-    assert result.isError is True
+    assert result.is_error is True
     assert result.content[0].text.startswith(text)
 
 
@@ -112,7 +109,7 @@ async def test_invalid_arguments_are_errors(transport, name, arguments, text):
 @pytest.mark.anyio
 async def test_values_outside_the_schema_are_errors(transport, name, arguments):
     """Over stdio the SDK rejects some of these first, so the text differs per transport."""
-    assert (await _call(transport, name, arguments)).isError is True
+    assert (await _call(transport, name, arguments)).is_error is True
 
 
 @pytest.mark.parametrize("name, arguments, text", [
@@ -128,7 +125,7 @@ async def test_exceptions_are_errors_with_unchanged_text(transport, index, name,
     with patch.object(s, "get_embeddings_service", side_effect=down), \
             patch.object(s.importlib.resources, "files", side_effect=down):
         result = await _call(transport, name, arguments)
-    assert result.isError is True
+    assert result.is_error is True
     assert result.content == [TextContent(type="text", text=text)]
 
 
@@ -141,7 +138,7 @@ async def test_exceptions_are_errors_with_unchanged_text(transport, index, name,
 @pytest.mark.anyio
 async def test_not_found_is_not_an_error(transport, name, arguments, text):
     result = await _call(transport, name, arguments)
-    assert result.isError is False
+    assert result.is_error is False
     assert result.content == [TextContent(type="text", text=text)]
 
 
@@ -149,7 +146,7 @@ async def test_not_found_is_not_an_error(transport, name, arguments, text):
 async def test_empty_search_is_not_an_error(transport, monkeypatch):
     monkeypatch.setattr(s, "get_keyword_service", lambda: Mock(search=Mock(return_value=[])))
     result = await _call(transport, "search_docs", {"query": "q", "search_mode": "keyword"})
-    assert result.isError is False
+    assert result.is_error is False
     assert result.content == [TextContent(type="text", text="No results found.")]
 
 
@@ -157,5 +154,5 @@ async def test_empty_search_is_not_an_error(transport, monkeypatch):
 async def test_unhealthy_report_is_not_an_error(transport):
     with patch.object(s, "compute_health", AsyncMock(return_value={"status": "unhealthy"})):
         result = await _call(transport, "health", {})
-    assert result.isError is False
+    assert result.is_error is False
     assert "unhealthy" in result.content[0].text

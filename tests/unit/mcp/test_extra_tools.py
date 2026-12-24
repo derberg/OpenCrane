@@ -3,8 +3,8 @@
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-from mcp.server.fastmcp.exceptions import ToolError
-from mcp.types import CallToolRequest, CallToolRequestParams, ImageContent, TextContent
+from mcp import Client
+from mcp.types import ImageContent, TextContent
 
 from opencrane import ExtraTool, OpenCraneConfig, ToolContext
 from opencrane.mcp import extra_tools as et
@@ -197,7 +197,7 @@ class TestStdio:
                 patch.object(s, "_get_source_topics", return_value=[]):
             tools = await s.list_tools()
         echo = next(t for t in tools if t.name == "echo")
-        assert echo.inputSchema == SCHEMA
+        assert echo.input_schema == SCHEMA
         assert echo.description == "echo tool"
         assert await s.call_tool("echo", {"x": "hi"}) == [TextContent(type="text", text="echo hi")]
 
@@ -218,13 +218,12 @@ class TestStdio:
 
         with patch("opencrane.cli.load_config", return_value=_Cfg([_tool(handler=boom)])):
             s._extra_tools = s.load_extra_tools()
-        req = CallToolRequest(method="tools/call",
-                              params=CallToolRequestParams(name="echo", arguments={"x": "1"}))
         with patch.object(s, "_get_indexed_chunk_types", return_value=set()), \
                 patch.object(s, "_get_source_topics", return_value=[]):
-            result = await s.app.request_handlers[CallToolRequest](req)
-        assert result.root.isError is True
-        assert "clause not found" in result.root.content[0].text
+            async with Client(s.app) as client:
+                result = await client.call_tool("echo", {"x": "1"})
+        assert result.is_error is True
+        assert "clause not found" in result.content[0].text
 
     @pytest.mark.anyio
     async def test_main_loads_extra_tools(self):
@@ -256,20 +255,23 @@ class TestHttp:
             mcp = build_app()
         tools = await mcp.list_tools()
         echo = next(t for t in tools if t.name == "echo")
-        assert echo.inputSchema == SCHEMA
+        assert echo.input_schema == SCHEMA
         result = await mcp.call_tool("echo", {"x": "hi"})
         assert result == [TextContent(type="text", text="echo hi")]
 
     @pytest.mark.anyio
     async def test_handler_exception_becomes_tool_error(self):
+        """Through the endpoint's MCP server, a failing extra tool yields isError."""
         async def boom(arguments, context):
             raise RuntimeError("clause not found")
 
         with patch("opencrane.cli.load_config", return_value=_Cfg([_tool(handler=boom)])), \
                 patch.object(s, "_get_indexed_chunk_types", return_value=set()):
             mcp = build_app()
-        with pytest.raises(ToolError, match="clause not found"):
-            await mcp.call_tool("echo", {"x": "1"})
+            async with Client(mcp._server) as client:
+                result = await client.call_tool("echo", {"x": "1"})
+        assert result.is_error is True
+        assert "clause not found" in result.content[0].text
 
     def test_collision_fails_at_build(self):
         with patch("opencrane.cli.load_config", return_value=_Cfg([_tool("get_table_members")])), \

@@ -16,7 +16,9 @@ dependencies = [
     "pyyaml>=6.0",
     "einops>=0.7.0",
     # MCP Server dependencies
-    "mcp>=1.28,<1.29",
+    # Pinned to a minor version: 2.x marks parts of its API as provisional.
+    "mcp>=2.4.1,<2.5",
+    "jsonschema>=4.20.0",
     "uvicorn>=0.24.0",
     "starlette>=0.32.0",
     "rank-bm25>=0.2.2",

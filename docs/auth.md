@@ -231,6 +231,8 @@ class Config(OpenCraneConfig):
     token_verifier = MyTokenVerifier()
 ```
 
+Your verifier must check that the token was issued for this server. OpenCrane does not compare the `resource` value of the returned `AccessToken` with `PUBLIC_URL`.
+
 ### Add an authorization server provider
 
 Set `auth_provider` to an instance of a class that implements the `OAuthAuthorizationServerProvider` protocol of the MCP SDK. OpenCrane adds the OAuth authorization server routes and connects them to your provider. This hook also requires the `PUBLIC_URL` environment variable. The following example sets the hook:
@@ -243,6 +245,8 @@ from my_package.auth import MyAuthProvider
 class Config(OpenCraneConfig):
     auth_provider = MyAuthProvider()
 ```
+
+The `load_access_token` method of your provider must check that the token was issued for this server.
 
 ---
 
@@ -290,7 +294,7 @@ The same allowed set decides which source names the tool list shows to the calle
 
 On an endpoint with a source policy, the source names stay private to the callers who may read them. A source policy is a `scope_sources` or `default_sources` key, or a middleware that calls `set_allowed_sources`. OpenCrane applies the following rules:
 
-- The tool list names only the caller's sources. This rule covers the topics in the `search_docs` description and the `source_names` enum. OpenCrane builds the list again for each `tools/list` request, with the source policy of that request.
+- The tool list names only the caller's sources. This rule covers the topics in the `search_docs` description and the `source_names` enum. OpenCrane builds the list again for each `tools/list` request, with the source policy of that request. The response has `cacheScope: private` and `ttlMs: 0`, so a client or proxy must not share one caller's list with another caller.
 - A source that the caller may not read gets the same answer as a source that does not exist. The answer never confirms that a source name exists.
 - An empty answer does not read as missing documentation when the policy hides a source from the caller. Instead of `No results found.`, the tool answers with the following note:
 

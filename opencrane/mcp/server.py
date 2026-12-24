@@ -1544,7 +1544,7 @@ async def rank_chunks(
 
 
 async def _search_documentation_impl(
-    arguments: dict, *, raise_on_error: bool = False, rerank: bool = True
+    arguments: dict, *, raise_on_error: bool = False, rerank: bool = True, apply_policy: bool = True
 ) -> list[TextContent]:
     """
     Internal implementation of search logic.
@@ -1559,6 +1559,11 @@ async def _search_documentation_impl(
     reranker failure never fails a search, so probing through it would only add
     the reranker's latency (and its first-use model load) to every probe. It also
     skips the similarity cutoff, which can build the BM25 index on first use.
+
+    SECURITY: ``apply_policy=False`` searches every source. Only the health probe
+    uses it, because the probe discards the results. A ``/health`` request has no
+    scopes, so a source policy can permit no source, and the probe would then
+    report healthy without a Milvus query.
     """
     query = arguments.get("query", "")
     if not query or not query.strip():
@@ -1582,6 +1587,9 @@ async def _search_documentation_impl(
     # note whether the source exists or not, so the answer never confirms a name.
     restricted = _policy_hides_sources(resolve_allowed_sources())
     dropped = restricted and source_names is not None and bool(set(source_names) - set(decision))
+    if not apply_policy:
+        # Placed after the policy lookup, so an unreadable policy still fails the probe.
+        decision, restricted, dropped = source_names, False, False
     # SECURITY: an empty allowlist means zero permitted sources — short-circuit,
     # because passing [] to the search backends is falsy and would DISABLE the
     # source filter (leaking all sources). None = no restriction (AllowAll).
@@ -1810,7 +1818,9 @@ async def _query_probe() -> dict:
         # can actually preempt it: the semantic search path is synchronous
         # (blocking encode + Milvus call) and would otherwise never yield, leaving
         # asyncio.wait_for unable to fire and blocking the server's event loop.
-        return asyncio.run(_search_documentation_impl(probe_args, raise_on_error=True, rerank=False))
+        return asyncio.run(
+            _search_documentation_impl(probe_args, raise_on_error=True, rerank=False, apply_policy=False)
+        )
 
     start = time.monotonic()
     try:

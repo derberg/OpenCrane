@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.39.0](https://github.com/derberg/OpenCrane/compare/v0.38.0...v0.39.0) (2026-12-24)
+
+
+### Features
+
+* add `opencrane eval` to score retrieval quality ([#128](https://github.com/derberg/OpenCrane/issues/128)) ([a74728e](https://github.com/derberg/OpenCrane/commit/a74728e40934902eb43f872862e5ee856518e57b))
+* send MCP server instructions, tool annotations and isError ([#126](https://github.com/derberg/OpenCrane/issues/126)) ([4a54aa2](https://github.com/derberg/OpenCrane/commit/4a54aa2d003060b2048693f49fb028e6b1234b0b))
+
+
+### Bug Fixes
+
+* fail the health check when chunks.json is missing ([#127](https://github.com/derberg/OpenCrane/issues/127)) ([4dd2c11](https://github.com/derberg/OpenCrane/commit/4dd2c11803cb1babb779b9facd65f755f8704212))
+* stop index logging gRPC errors on Milvus Lite ([#130](https://github.com/derberg/OpenCrane/issues/130)) ([0247938](https://github.com/derberg/OpenCrane/commit/024793858aecd4ea24aaa23575fd421d6d4ac966))
+
 ## [0.38.0](https://github.com/derberg/OpenCrane/compare/v0.37.2...v0.38.0) (2026-12-23)
 
 

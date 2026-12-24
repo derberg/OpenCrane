@@ -122,7 +122,7 @@ The server always lists `search_docs` and `health`. It lists the other tools onl
 | `get_list_members` | List item chunks indexed | Returns all items of a list by list ID. |
 | `get_table_members` | Table row chunks indexed | Returns all rows of a table by table ID. |
 | `get_section` | Prose chunks with navigation metadata indexed | Returns a whole section, with its lists, tables, code blocks, and YAML blocks, by chunk ID or clause number. |
-| `health` | Always present | Reports whether the server can serve queries, with Milvus and collection checks. |
+| `health` | Always present | Reports whether the server can serve queries, with Milvus, collection, and chunks file checks. |
 
 The stdio server reads the indexed chunk types from Milvus on the first request for the tool list, and keeps them until the process stops. The HTTP server builds its tool list once, at startup. Restart the server after you run `opencrane index`.
 

@@ -1582,15 +1582,27 @@ async def _query_probe() -> dict:
     return {"status": status, "latency_ms": latency_ms}
 
 
+def _keyword_search_health() -> dict:
+    """Report whether keyword and hybrid search have their chunks file.
+
+    A real keyword probe would build the BM25 index in memory on the first
+    health check, so this checks only that the file exists. The error omits the
+    path, because ``/health`` needs no authentication.
+    """
+    if get_keyword_service().source_available():
+        return {"status": "healthy"}
+    return {"status": "unhealthy", "error": "chunks file not found"}
+
+
 async def compute_health() -> dict:
     """Build an honest health report reflecting query-serving readiness.
 
     Beyond checking that service objects exist, this runs a real query probe,
-    reports cgroup memory headroom, and reports whether the heavy in-memory
-    keyword index is already resident (so the first-query memory spike is
-    visible). The
-    overall status is the worst of the components: healthy / degraded /
-    unhealthy — cheap enough to remain a valid startup/liveness probe.
+    checks that keyword search has its chunks file, reports cgroup memory
+    headroom, and reports whether the heavy in-memory keyword index is already
+    resident (so the first-query memory spike is visible). The overall status is
+    the worst of the components: healthy / degraded / unhealthy — cheap enough
+    to remain a valid startup/liveness probe.
     """
     logger.info("   💓 health: computing honest health report")
     try:
@@ -1625,6 +1637,7 @@ async def compute_health() -> dict:
 
         checks["memory"] = _memory_health()
         checks["query_probe"] = await _query_probe()
+        checks["keyword_search"] = _keyword_search_health()
 
         overall = _worst_status([
             checks["embeddings_service"],
@@ -1632,6 +1645,7 @@ async def compute_health() -> dict:
             stats_status,
             checks["memory"]["status"],
             checks["query_probe"]["status"],
+            checks["keyword_search"]["status"],
         ])
         return {"status": overall, "checks": checks}
 

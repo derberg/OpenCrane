@@ -1543,8 +1543,9 @@ async def compute_health() -> dict:
     Beyond checking that service objects exist, this runs a real query probe,
     checks that keyword search has its chunks file, reports cgroup memory
     headroom, and reports whether the heavy in-memory keyword index is already
-    resident (so the first-query memory spike is visible). The overall status is the worst of the components: healthy / degraded /
-    unhealthy — cheap enough to remain a valid startup/liveness probe.
+    resident (so the first-query memory spike is visible). The overall status is
+    the worst of the components: healthy / degraded / unhealthy — cheap enough
+    to remain a valid startup/liveness probe.
     """
     logger.info("   💓 health: computing honest health report")
     try:

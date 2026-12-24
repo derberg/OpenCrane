@@ -1317,7 +1317,7 @@ class TestHonestHealthCheck:
     @patch("opencrane.mcp.server.get_embeddings_service")
     @pytest.mark.anyio
     async def test_compute_health_unhealthy_when_service_object_missing(
-        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe
+        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, chunks_file
     ):
         emb, milv = self._services(model=False)
         mock_emb_get.return_value = emb
@@ -1370,7 +1370,7 @@ class TestHonestHealthCheck:
     @patch("opencrane.mcp.server.get_embeddings_service")
     @pytest.mark.anyio
     async def test_compute_health_unhealthy_on_probe_failure(
-        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe
+        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, chunks_file
     ):
         emb, milv = self._services()
         mock_emb_get.return_value = emb

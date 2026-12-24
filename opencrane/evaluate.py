@@ -153,16 +153,20 @@ def peak_rss_mb() -> float | None:
 
 async def _evaluate_run(questions: list[Question], ks: list[int], mode: str, reranker) -> dict:
     """Score one search mode, with or without the reranker."""
-    from opencrane.mcp.server import rank_chunks
+    from opencrane.mcp.server import get_keyword_service, rank_chunks
+    from opencrane.shared.config import get_config
 
-    async def search(query: str, limit: int) -> list[dict]:
+    async def search(query: str, limit: int, **kwargs) -> list[dict]:
         return await rank_chunks(
-            query, limit=limit, search_mode=mode, reranker=reranker, raise_on_error=True
+            query, limit=limit, search_mode=mode, reranker=reranker, raise_on_error=True, **kwargs
         )
 
     # Loads the models and the BM25 index, so the first question's latency
-    # does not include them.
-    await search(questions[0].query, max(ks))
+    # does not include them. A rejected question would skip the reranker, and an
+    # accepted one the BM25 index that the cutoff uses in semantic mode.
+    await search(questions[0].query, max(ks), use_cutoff=False)
+    if mode == "semantic" and get_config().semantic_min_score is not None:
+        get_keyword_service().matches_every_term(questions[0].query)
 
     latencies, details = [], []
     for question in questions:
@@ -214,6 +218,7 @@ def _settings(modes: list[str], reranker) -> dict:
         "hybrid_fusion": config.hybrid_fusion,
         "hybrid_rrf_k": config.hybrid_rrf_k,
         "hybrid_candidate_pool": config.hybrid_candidate_pool,
+        "semantic_min_score": config.semantic_min_score,
         "bm25_tokenizer": config.bm25_tokenizer,
     }
     if set(modes) != {"keyword"}:
@@ -241,16 +246,19 @@ def _settings(modes: list[str], reranker) -> dict:
 def _check_index(modes: list[str]) -> None:
     """Fail when the index or the chunks file is missing, before a search creates an empty Milvus Lite database."""
     from opencrane.mcp.services.milvus_client import milvus_lite_path
+    from opencrane.shared.config import get_config
 
     lite_path = milvus_lite_path()
     if set(modes) != {"keyword"} and lite_path is not None and not os.path.exists(lite_path):
         raise EvalError(f"No index at {lite_path}. Run 'opencrane index' first, or set MILVUS_DB_PATH.")
     chunks_file = os.environ.get("AI_DOCS_CHUNKS_FILE", ".opencrane/chunks.json")
-    if set(modes) != {"semantic"} and not os.path.exists(chunks_file):
+    # The cutoff looks for the query terms in the chunks file, also in semantic mode.
+    needs_chunks = set(modes) != {"semantic"} or get_config().semantic_min_score is not None
+    if needs_chunks and not os.path.exists(chunks_file):
         raise EvalError(
             f"No chunks file at {chunks_file}. Run 'opencrane chunk' first, or set AI_DOCS_CHUNKS_FILE."
         )
-    if set(modes) != {"semantic"} and not json.loads(Path(chunks_file).read_text(encoding="utf-8")):
+    if needs_chunks and not json.loads(Path(chunks_file).read_text(encoding="utf-8")):
         raise EvalError(f"The chunks file {chunks_file} is empty. Run 'opencrane chunk' first.")
     if set(modes) != {"keyword"}:
         from opencrane.mcp import server
@@ -287,10 +295,10 @@ def evaluate(
 
     async def run_all() -> None:
         if set(modes) != {"keyword"}:
-            # Vector search without filters always finds something in a
+            # Vector search without filters and cutoff always finds something in a
             # populated index, so an empty answer is no measurement of quality.
             found = await server.rank_chunks(
-                questions[0].query, limit=1, search_mode="semantic", raise_on_error=True
+                questions[0].query, limit=1, search_mode="semantic", use_cutoff=False, raise_on_error=True
             )
             if not found:
                 raise EvalError("The index holds no chunks. Run 'opencrane index' first.")
@@ -400,6 +408,16 @@ def _score_lines(name: str, run: dict) -> list[str]:
     return [f"  {name}: " + "; ".join(groups)] if groups else []
 
 
+def _rejected_line(name: str, run: dict) -> str:
+    """How many questions got no result at all, which is what a score cutoff changes."""
+    groups = []
+    for title, wanted in (("answerable", True), ("no answer", False)):
+        scores = [q["top_score"] for q in run["questions"] if bool(q["expected"]) is wanted]
+        if scores:
+            groups.append(f"{title} {scores.count(None)} of {len(scores)}")
+    return f"  {name}: " + "; ".join(groups)
+
+
 def format_report(report: dict, baseline: dict | None = None) -> str:
     """The report as text. With a baseline, each cell reads ``before -> now``."""
     runs = report["runs"]
@@ -432,6 +450,10 @@ def format_report(report: dict, baseline: dict | None = None) -> str:
         scores = [line for name, run in runs.items() for line in _score_lines(name, run)]
         if scores:
             lines += ["", "Top scores:"] + scores
+
+    if report["settings"].get("semantic_min_score") is not None:
+        lines += ["", "Questions without results:"]
+        lines += [_rejected_line(name, run) for name, run in runs.items()]
 
     for name, run in runs.items():
         missed = [q for q in run["questions"] if q["expected"] and q["recall"][ks[-1]] < 1]

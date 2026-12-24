@@ -1351,6 +1351,7 @@ async def rank_chunks(
     source_names: list[str] | None = None,
     metadata_contains: list[str] | None = None,
     reranker=None,
+    use_cutoff: bool = True,
     raise_on_error: bool = False,
 ) -> list[dict]:
     """Return the result slots of ``search_docs``, best first, before text formatting.
@@ -1362,6 +1363,10 @@ async def rank_chunks(
     SECURITY: this applies no source policy. A caller that serves someone else
     passes the ``source_names`` that ``resolve_allowed_sources`` returned, and
     never calls it with an empty list, which would disable the filter.
+
+    With ``SEMANTIC_MIN_SCORE`` set, a semantic or hybrid search returns nothing
+    when its best cosine similarity is lower and no chunk holds every query term.
+    ``use_cutoff=False`` ignores the setting.
 
     ``raise_on_error=True`` also raises the Milvus and reranker errors that a
     served search logs and replaces with an empty or unreranked result.
@@ -1412,6 +1417,22 @@ async def rank_chunks(
             metadata_contains=metadata_contains,
         )
 
+    def _below_cutoff(semantic: list[dict]) -> bool:
+        # The cutoff judges the query, not each result: hybrid scores are relative
+        # to the other candidates, and a keyword-only hit has no cosine score.
+        # No semantic results also means a failed Milvus search, so they never
+        # turn the keyword results into "No results found."
+        cutoff = config.semantic_min_score
+        if not use_cutoff or cutoff is None or not semantic:
+            return False
+        best = max(float(r.get("distance", 0.0)) for r in semantic)
+        if best >= cutoff or get_keyword_service().matches_every_term(
+            query, chunk_types=chunk_types, source_names=source_names, metadata_contains=metadata_contains
+        ):
+            return False
+        logger.info(f"   📖 search: best similarity {best:.3f} is below SEMANTIC_MIN_SCORE={cutoff:g}")
+        return True
+
     async def _rerank(candidates: list[dict]) -> list[dict]:
         # Rerank stage: runs on the final candidate list of every mode (after
         # hybrid fusion), then cuts to limit. No reranker = pass-through.
@@ -1424,6 +1445,9 @@ async def rank_chunks(
         results = _semantic_results()
         if results is None:
             results = []
+        # In a thread, because the first rejected query builds the BM25 index.
+        if await asyncio.get_event_loop().run_in_executor(None, _below_cutoff, results):
+            return []
         ranked = await _rerank(results)
     elif search_mode == "keyword":
         results = _keyword_results()
@@ -1446,6 +1470,8 @@ async def rank_chunks(
             sem = []
         if key is None:
             key = []
+        if await loop.run_in_executor(None, _below_cutoff, sem):
+            return []
         # Keyword search pads its results with score-0 chunks that match no
         # query term. They carry no keyword signal, yet RRF would give them
         # rank credit, and min-max would score them all 1.0 when nothing matched.
@@ -1531,7 +1557,8 @@ async def _search_documentation_impl(
 
     ``rerank=False`` skips the optional reranker. The health probe uses it: a
     reranker failure never fails a search, so probing through it would only add
-    the reranker's latency (and its first-use model load) to every probe.
+    the reranker's latency (and its first-use model load) to every probe. It also
+    skips the similarity cutoff, which can build the BM25 index on first use.
     """
     query = arguments.get("query", "")
     if not query or not query.strip():
@@ -1666,6 +1693,7 @@ async def _search_documentation_impl(
             source_names=source_names,
             metadata_contains=metadata_contains,
             reranker=reranker,
+            use_cutoff=rerank,
         ))
 
     except Exception as e:

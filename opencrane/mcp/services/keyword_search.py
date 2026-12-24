@@ -216,3 +216,14 @@ class KeywordSearchService:
                 break
 
         return results
+
+    def matches_every_term(self, query: str, **filters) -> bool:
+        """Return whether one of the best keyword hits holds every term of *query*.
+
+        An exact identifier has a low cosine similarity even to the chunk that
+        documents it, so a similarity cutoff needs this second signal.
+        """
+        terms = set(self._tokenize(query))
+        if not terms:
+            return False
+        return any(terms <= set(self._tokenize(hit["content"])) for hit in self.search(query, **filters))

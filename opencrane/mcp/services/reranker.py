@@ -21,6 +21,7 @@ Register a custom reranker on ``OpenCraneConfig.reranker``, or set the
 
 import logging
 import threading
+import time
 from typing import Any
 
 import yaml
@@ -28,6 +29,8 @@ import yaml
 from opencrane.shared.config import get_config, remote_code_error, resolve_trust_remote_code
 
 logger = logging.getLogger(__name__)
+
+_LOAD_RETRY_SECONDS = 300
 
 
 def candidate_text(candidate: dict) -> str:
@@ -56,6 +59,11 @@ class CrossEncoderReranker:
         # Searches rerank in executor threads; without the lock, concurrent
         # first searches would each load their own copy of the model.
         self._load_lock = threading.Lock()
+        # An offline machine fails each load only after the download retries,
+        # so searches in the next _LOAD_RETRY_SECONDS reuse the error. Only its
+        # text is kept: the traceback would keep the candidates in memory.
+        self._load_error: str | None = None
+        self._retry_load_at = 0.0
         # Concurrent searches share one model. Scoring one batch at a time
         # keeps a model whose code caches state between forward passes (as
         # nomic-bert does for its rotary tensors) from corrupting that state.
@@ -64,6 +72,8 @@ class CrossEncoderReranker:
     def _load_model(self):
         with self._load_lock:
             if self.model is None:
+                if self._load_error is not None and time.monotonic() < self._retry_load_at:
+                    raise RuntimeError(self._load_error)
                 from sentence_transformers import CrossEncoder
 
                 trust_remote_code = resolve_trust_remote_code(
@@ -75,6 +85,8 @@ class CrossEncoderReranker:
                     self.model = CrossEncoder(self.model_name, device="cpu", trust_remote_code=trust_remote_code)
                 except Exception as e:
                     hinted = remote_code_error(e, trust_remote_code, "RERANKER_TRUST_REMOTE_CODE")
+                    self._load_error = str(hinted or e)
+                    self._retry_load_at = time.monotonic() + _LOAD_RETRY_SECONDS
                     if hinted is None:
                         raise
                     raise hinted from e

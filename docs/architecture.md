@@ -169,7 +169,18 @@ A change to any `HYBRID_*` variable needs a server restart but no re-indexing.
 
 The BM25 index uses the `simple` tokenizer by default. This tokenizer lowercases text and splits it on every character that is not a letter, a digit, or an underscore, so `5.4.1` and `4.5.1` produce the same tokens. To keep dotted and hyphenated identifiers as one token, set the `BM25_TOKENIZER` environment variable to `identifier`. This tokenizer also emits the parts of each identifier, so a query for `gtp` still matches `GTP-U`. A change of tokenizer needs a server restart but no re-indexing.
 
-An optional reranker reorders the results of every search mode. The reranker scores each candidate against the query, and can move up a chunk that search ranks too low. Reranking is off by default and needs no re-indexing.
+By default, semantic and hybrid search return the closest chunks even when the documentation does not answer the query. To return no results in that case, set the `SEMANTIC_MIN_SCORE` environment variable to a cosine similarity from `-1` to `1`. When the best chunk scores lower, the tool answers `No results found.`. The server keeps the results when one of the best keyword matches contains every word of the query, because exact identifiers score low in semantic search. The cutoff does not remove single results, and it does not apply to `keyword` search.
+
+The right value depends on the embedding model and your documentation. To choose it, do the following steps:
+
+1. Write a questions file for [`opencrane eval`](../README.md#measure-the-search-quality-with-opencrane-eval) that also contains questions without an answer. Include questions about your field that the documentation does not cover, because they score higher than unrelated ones.
+2. Run `opencrane eval` without the cutoff. Under `Top scores`, compare the `semantic` scores of the questions with and without an answer.
+3. Set `SEMANTIC_MIN_SCORE` slightly below the lowest score of the questions with an answer.
+4. Run `opencrane eval` again. Under `Questions without results`, check that the cutoff rejects no question with an answer.
+
+A change to `SEMANTIC_MIN_SCORE` needs a server restart but no re-indexing. A change of embedding model needs a new value.
+
+An optional reranker reorders the results of every search mode. The reranker scores each candidate against the query, and can move up a chunk that search ranks too low. Reranking is off by default and needs no re-indexing. It makes each search slower and uses more memory, so measure the gain on your own questions with `opencrane eval` first.
 
 To turn on the built-in reranker, set the `RERANKER_MODEL` environment variable to a sentence-transformers cross-encoder model, for example `cross-encoder/ms-marco-MiniLM-L-6-v2`. To use your own reranker, see [Custom reranker](#custom-reranker). The Docker image from `opencrane init` runs offline, so set `RERANKER_MODEL` before you build the image. The build then downloads the model into the image.
 
@@ -177,7 +188,7 @@ To turn on the built-in reranker, set the `RERANKER_MODEL` environment variable 
 
 The server reranks the first `RERANK_DEPTH` candidates, `50` by default, and returns the top **limit** results. A value below **limit** counts as **limit**, and OpenCrane caps the value at `16384`. The built-in reranker runs on the CPU, so a higher `RERANK_DEPTH` makes each search slower. With the built-in reranker, the `Score` line of each result shows the reranker score.
 
-If the reranker fails, the server logs the `Reranker failed, returning unreranked results` warning and returns the results in search order. The health check skips the reranker.
+If the reranker fails, the server logs the `Reranker failed, returning unreranked results` warning and returns the results in search order. After the built-in reranker fails to load its model, the server waits five minutes before it tries to load the model again. The health check skips the reranker.
 
 ## Internal components
 
@@ -211,7 +222,7 @@ The `opencrane/rag/` package implements the retrieval-augmented generation (RAG)
 
 ### MCP server
 
-The MCP server is in `opencrane/mcp/`. It supports the 2026-07-28 version of the MCP specification. Clients that use an older version can still connect. The vector database serves `search_docs` in `semantic` mode and the lookup tools. Keyword and hybrid search also use a BM25 index, which the server builds in memory from `chunks.json` on the first keyword or hybrid query. The server rebuilds the BM25 index only when the modification time or size of `chunks.json` changes.
+The MCP server is in `opencrane/mcp/`. It supports the 2026-07-28 version of the MCP specification. Clients that use an older version can still connect. The vector database serves `search_docs` in `semantic` mode and the lookup tools. Keyword and hybrid search also use a BM25 index, which the server builds in memory from `chunks.json` on the first keyword or hybrid query. With `SEMANTIC_MIN_SCORE` set, a semantic query that scores below the cutoff uses the index too. The server rebuilds the BM25 index only when the modification time or size of `chunks.json` changes.
 
 The following table lists the backing services in `opencrane/mcp/services/`:
 

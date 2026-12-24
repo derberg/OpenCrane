@@ -537,7 +537,7 @@ The HTTP transport of `opencrane serve` exposes `GET /health` for the liveness a
 - The embedding model and query prompt in use, and the source of each: `env`, `index`, or `default`
 - Collection statistics, such as the row count
 - A test search for one result, with a timeout
-- Presence of the chunks file (`chunks.json`), which keyword and hybrid search need
+- Presence of the chunks file (`chunks.json`), which keyword search, hybrid search and `SEMANTIC_MIN_SCORE` need
 - Free memory, read from the cgroup
 - Whether the keyword search index, which uses the Best Matching 25 (BM25) ranking function, is already loaded in memory
 

@@ -1445,7 +1445,8 @@ async def rank_chunks(
         results = _semantic_results()
         if results is None:
             results = []
-        if _below_cutoff(results):
+        # In a thread, because the first rejected query builds the BM25 index.
+        if await asyncio.get_event_loop().run_in_executor(None, _below_cutoff, results):
             return []
         ranked = await _rerank(results)
     elif search_mode == "keyword":

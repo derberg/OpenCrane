@@ -120,6 +120,12 @@ async def test_keyword_mode_ignores_the_cutoff(search):
     assert "keys" in await search("rotate my tyres", 0.1, search_mode="keyword")
 
 
+@both_modes
+@pytest.mark.anyio
+async def test_a_caller_can_ignore_the_cutoff(search, mode):
+    assert "s0" in await search("rotate my tyres", 0.1, search_mode=mode, use_cutoff=False)
+
+
 @pytest.mark.anyio
 async def test_a_rejected_query_never_reaches_the_reranker(search):
     def reranker(query, candidates):

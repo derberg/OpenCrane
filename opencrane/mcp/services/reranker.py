@@ -60,8 +60,9 @@ class CrossEncoderReranker:
         # first searches would each load their own copy of the model.
         self._load_lock = threading.Lock()
         # An offline machine fails each load only after the download retries,
-        # so searches in the next _LOAD_RETRY_SECONDS reuse the error.
-        self._load_error: Exception | None = None
+        # so searches in the next _LOAD_RETRY_SECONDS reuse the error. Only its
+        # text is kept: the traceback would keep the candidates in memory.
+        self._load_error: str | None = None
         self._retry_load_at = 0.0
         # Concurrent searches share one model. Scoring one batch at a time
         # keeps a model whose code caches state between forward passes (as
@@ -72,7 +73,7 @@ class CrossEncoderReranker:
         with self._load_lock:
             if self.model is None:
                 if self._load_error is not None and time.monotonic() < self._retry_load_at:
-                    raise self._load_error
+                    raise RuntimeError(self._load_error)
                 from sentence_transformers import CrossEncoder
 
                 trust_remote_code = resolve_trust_remote_code(
@@ -84,7 +85,7 @@ class CrossEncoderReranker:
                     self.model = CrossEncoder(self.model_name, device="cpu", trust_remote_code=trust_remote_code)
                 except Exception as e:
                     hinted = remote_code_error(e, trust_remote_code, "RERANKER_TRUST_REMOTE_CODE")
-                    self._load_error = hinted or e
+                    self._load_error = str(hinted or e)
                     self._retry_load_at = time.monotonic() + _LOAD_RETRY_SECONDS
                     if hinted is None:
                         raise

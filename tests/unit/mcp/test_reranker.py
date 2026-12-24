@@ -341,8 +341,8 @@ def test_cross_encoder_waits_before_it_retries_a_failed_load(monkeypatch):
     model.predict.return_value = [0.3]
     rr = CrossEncoderReranker("m")
     with patch("sentence_transformers.CrossEncoder", side_effect=[OSError("offline"), model]) as ce:
-        for _ in range(2):
-            with pytest.raises(OSError, match="offline"):
+        for error in (OSError, RuntimeError):
+            with pytest.raises(error, match="offline"):
                 rr.rerank("q", [_cand("a")])
         assert ce.call_count == 1
         now[0] += 300

@@ -391,6 +391,8 @@ def eval_command(questions_file, config_path, modes, ks, json_file, baseline, mi
             raise ev.EvalError("--baseline changes only the text report, which --json - replaces. Write the JSON to a file.")
         # Everything that can be wrong in the arguments is checked before the
         # models load.
+        if json_file and not Path(json_file).parent.is_dir():
+            raise ev.EvalError(f"The directory of {json_file} does not exist")
         questions = ev.load_questions(Path(questions_file))
         thresholds = [ev.parse_threshold(text) for text in minimums]
         ev.check_threshold_names(thresholds, ks, modes, questions)

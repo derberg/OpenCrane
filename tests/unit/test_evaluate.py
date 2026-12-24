@@ -42,7 +42,9 @@ def test_load_yaml_questions(tmp_path):
 
 def test_load_jsonl_questions(tmp_path):
     path = tmp_path / "q.jsonl"
-    path.write_text('{"query": "one", "expected": ["a"]}\n\n{"query": "two", "expected": "b"}\n')
+    # U+2028 is valid inside a JSON string and does not end the line.
+    path.write_text('{"query": "one\u2028line", "expected": ["a"]}\n\n{"query": "two", "expected": "b"}\n',
+                    encoding="utf-8")
     assert [q.expected for q in ev.load_questions(path)] == [["a"], ["b"]]
 
 
@@ -138,7 +140,7 @@ def test_peak_rss_is_unknown_without_the_resource_module(monkeypatch):
 def index(tmp_path, monkeypatch):
     """An index and chunks file that exist, and a fake ranking that records its calls."""
     (tmp_path / "milvus.db").mkdir()
-    (tmp_path / "chunks.json").write_text("[]")
+    (tmp_path / "chunks.json").write_text("[{}]")
     monkeypatch.setenv("MILVUS_DB_PATH", str(tmp_path / "milvus.db"))
     monkeypatch.setenv("AI_DOCS_CHUNKS_FILE", str(tmp_path / "chunks.json"))
     monkeypatch.setattr(server, "get_reranker", lambda: None)
@@ -268,6 +270,12 @@ def test_a_missing_chunks_file_stops_the_run(index, monkeypatch):
     with pytest.raises(ev.EvalError, match="No chunks file at"):
         ev.evaluate(QUESTIONS, [1], ["hybrid"])
     assert ev.evaluate(QUESTIONS, [1], ["semantic"])["settings"]["embedding_model"] == "org/model"
+
+
+def test_an_empty_chunks_file_stops_the_run(index):
+    (index.path / "chunks.json").write_text("[]")
+    with pytest.raises(ev.EvalError, match="is empty"):
+        ev.evaluate(QUESTIONS, [1], ["keyword"])
 
 
 # --- baseline and thresholds ------------------------------------------------
@@ -434,6 +442,12 @@ def test_command_rejects_a_baseline_without_a_text_report(run_eval, index):
     report.write_text("{}")
     result = run_eval("--json", "-", "--baseline", str(report))
     assert result.exit_code == 1 and "Write the JSON to a file" in result.stderr
+
+
+def test_command_checks_the_json_directory_before_it_searches(run_eval, index):
+    result = run_eval("--json", str(index.path / "missing" / "report.json"))
+    assert result.exit_code == 1 and "does not exist" in result.stderr
+    assert index.calls == []
 
 
 def test_command_fails_below_a_minimum(run_eval):

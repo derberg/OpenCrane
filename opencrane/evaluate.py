@@ -67,7 +67,7 @@ def load_questions(path: Path) -> list[Question]:
     try:
         text = path.read_text(encoding="utf-8")
         if path.suffix == ".jsonl":
-            raw = [json.loads(line) for line in text.splitlines() if line.strip()]
+            raw = [json.loads(line) for line in text.split("\n") if line.strip()]
         else:
             raw = yaml.safe_load(text)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError, yaml.YAMLError) as exc:
@@ -250,6 +250,8 @@ def _check_index(modes: list[str]) -> None:
         raise EvalError(
             f"No chunks file at {chunks_file}. Run 'opencrane chunk' first, or set AI_DOCS_CHUNKS_FILE."
         )
+    if set(modes) != {"semantic"} and not json.loads(Path(chunks_file).read_text(encoding="utf-8")):
+        raise EvalError(f"The chunks file {chunks_file} is empty. Run 'opencrane chunk' first.")
 
 
 def evaluate(

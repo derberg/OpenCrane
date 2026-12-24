@@ -355,7 +355,7 @@ Each question needs both keys. The `expected` key takes one label or a list of l
 
 | Label | Matches |
 |---|---|
-| Page URL | Any chunk of the page. The label stays valid when you chunk the documentation again. |
+| Page URL | Any chunk that has this page as its `source_url` in `chunks.json`. The label stays valid when you chunk the documentation again. |
 | Page URL with a section anchor | Any chunk of the section |
 | Source file | Any chunk of the `source_file` in `chunks.json` |
 | Chunk ID | One chunk |
@@ -621,7 +621,7 @@ Every `opencrane` command reads the following variable:
 
 | Variable | Default | Description |
 |---|---|---|
-| `LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`, in uppercase or lowercase. OpenCrane writes its log to stderr. `opencrane fetch` also appends it to `.opencrane/fetch_docs.log`. An unknown value logs one warning and uses `INFO`. |
+| `LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`, in uppercase or lowercase. OpenCrane writes its log to stderr. `opencrane fetch` also appends it to `.opencrane/fetch_docs.log`. An unknown value logs one warning and uses `INFO`. `opencrane eval` logs at `WARNING` when the variable is unset. |
 
 #### Variables for the `fetch` step
 

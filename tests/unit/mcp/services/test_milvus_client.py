@@ -327,16 +327,14 @@ class TestMilvusService:
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_search_failure(self, mock_client_class):
-        """Test handling of search failure returns empty list."""
+        """A Milvus error is raised, never returned as an empty result."""
         mock_client = Mock()
         mock_client_class.return_value = mock_client
         mock_client.search.side_effect = Exception("Search failed")
 
         service = MilvusService()
-        results = service.search([0.1] * 768)
-        
-        # Should return empty list on error instead of raising
-        assert results == []
+        with pytest.raises(Exception, match="Search failed"):
+            service.search([0.1] * 768)
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_get_collection_stats_failure(self, mock_client_class):
@@ -526,13 +524,14 @@ class TestMilvusService:
         assert service.get_chunk("nope") is None
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
-    def test_get_chunk_error_returns_none(self, mock_client_class):
+    def test_get_chunk_error_is_raised(self, mock_client_class):
         mock_client = Mock()
         mock_client_class.return_value = mock_client
         mock_client.get.side_effect = Exception("boom")
 
         service = MilvusService()
-        assert service.get_chunk("c1") is None
+        with pytest.raises(Exception, match="boom"):
+            service.get_chunk("c1")
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_query_by_field(self, mock_client_class):
@@ -605,13 +604,14 @@ class TestMilvusService:
         assert len(rows) == 2
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
-    def test_query_by_field_error_returns_empty(self, mock_client_class):
+    def test_query_by_field_error_is_raised(self, mock_client_class):
         mock_client = Mock()
         mock_client_class.return_value = mock_client
         mock_client.query.side_effect = Exception("boom")
 
         service = MilvusService()
-        assert service.query_by_field("list_id", "L1") == []
+        with pytest.raises(Exception, match="boom"):
+            service.query_by_field("list_id", "L1")
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_field_names(self, mock_client_class):
@@ -660,11 +660,12 @@ class TestMilvusService:
         mock_client.query_iterator.side_effect = Exception("boom")
 
         service = MilvusService()
-        assert service.distinct_chunk_types() == set()
+        with pytest.raises(Exception, match="boom"):
+            service.distinct_chunk_types()
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
-    def test_distinct_chunk_types_degrades_on_mid_iteration_error(self, mock_client_class):
-        """A failure mid-iteration returns the partial set, closes the iterator, no raise."""
+    def test_distinct_chunk_types_mid_iteration_error_is_raised(self, mock_client_class):
+        """A failure mid-iteration is raised instead of a partial set, and closes the iterator."""
         mock_client = Mock()
         mock_client_class.return_value = mock_client
         iterator = Mock()
@@ -673,7 +674,8 @@ class TestMilvusService:
         mock_client.query_iterator.return_value = iterator
 
         service = MilvusService()
-        assert service.distinct_chunk_types() == {"prose"}
+        with pytest.raises(Exception, match="mid-iteration boom"):
+            service.distinct_chunk_types()
         iterator.close.assert_called_once()
 
 

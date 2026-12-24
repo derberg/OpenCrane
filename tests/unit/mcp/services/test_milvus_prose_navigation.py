@@ -1,5 +1,6 @@
 """MilvusService support for prose navigation: clause/parent columns and lookups."""
 
+import pytest
 from unittest.mock import Mock, patch
 
 from opencrane.mcp.services.milvus_client import MilvusService
@@ -65,12 +66,13 @@ def test_query_by_values_empty_after_sanitizing_skips_query():
     client.query.assert_not_called()
 
 
-def test_query_by_values_warns_on_cap_and_survives_errors():
+def test_query_by_values_warns_on_cap_and_raises_errors():
     service, client = _service()
     client.query.return_value = [{"chunk_id": "a"}, {"chunk_id": "b"}]
     assert len(service.query_by_values("clause_id", ["5"], limit=2)) == 2
     client.query.side_effect = Exception("boom")
-    assert service.query_by_values("clause_id", ["5"]) == []
+    with pytest.raises(Exception, match="boom"):
+        service.query_by_values("clause_id", ["5"])
 
 
 def test_has_prose_navigation():

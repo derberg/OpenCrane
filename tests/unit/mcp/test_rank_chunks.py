@@ -6,6 +6,8 @@ import pytest
 from unittest.mock import MagicMock
 
 from opencrane.mcp import server
+from opencrane.mcp.auth import runtime
+from opencrane.mcp.auth.policies import AllowAllPolicy, ScopeSourcesPolicy
 from opencrane.mcp.services.milvus_client import MilvusService
 from opencrane.mcp.services.reranker import apply_reranker
 
@@ -55,15 +57,14 @@ def test_reranker_of_the_wrong_type_is_raised_on_request():
         apply_reranker(lambda query, candidates: None, "q", HITS, 2, raise_on_error=True)
 
 
-def test_milvus_error_is_raised_only_on_request(monkeypatch):
+def test_milvus_error_is_raised(monkeypatch):
     service = MilvusService.__new__(MilvusService)
     service.collection_name = "c"
     service.client = MagicMock()
     service.client.search.side_effect = RuntimeError("milvus down")
     monkeypatch.setattr(service, "vector_dim", lambda: None)
-    assert service.search([0.1]) == []
     with pytest.raises(RuntimeError, match="milvus down"):
-        service.search([0.1], raise_on_error=True)
+        service.search([0.1])
 
     embeddings = MagicMock()
     embeddings.model.encode.return_value = [[0.1]]
@@ -71,4 +72,43 @@ def test_milvus_error_is_raised_only_on_request(monkeypatch):
     monkeypatch.setattr(server, "get_milvus_service", lambda: service)
     monkeypatch.setattr(server, "_query_prompt", lambda: "")
     with pytest.raises(RuntimeError, match="milvus down"):
-        asyncio.run(server.rank_chunks("q", limit=1, search_mode="semantic", raise_on_error=True))
+        asyncio.run(server.rank_chunks("q", limit=1, search_mode="semantic"))
+
+
+@pytest.fixture
+def milvus_down(monkeypatch):
+    service = MilvusService.__new__(MilvusService)
+    service.collection_name = "c"
+    service.client = MagicMock()
+    service.client.search.side_effect = RuntimeError("milvus down")
+    monkeypatch.setattr(service, "vector_dim", lambda: None)
+    embeddings = MagicMock()
+    embeddings.model.encode.return_value = [[0.1]]
+    monkeypatch.setattr(server, "get_embeddings_service", lambda: embeddings)
+    monkeypatch.setattr(server, "get_milvus_service", lambda: service)
+    monkeypatch.setattr(server, "get_reranker", lambda: None)
+    monkeypatch.setattr(server, "_query_prompt", lambda: "")
+    monkeypatch.setattr(runtime, "_access_policies", {"": AllowAllPolicy()})
+
+
+def test_health_probe_and_served_search_report_a_milvus_error(milvus_down):
+    probe = asyncio.run(server._query_probe())
+    assert probe["status"] == "unhealthy"
+    assert "milvus down" in probe["error"]
+
+    served = asyncio.run(server._search_documentation_impl({"query": "q", "search_mode": "semantic"}))
+    assert isinstance(served, server.ToolFailure)
+    assert "milvus down" in served[0].text
+
+
+def test_hybrid_search_fails_on_a_milvus_error_despite_keyword_hits(milvus_down, keyword):
+    served = asyncio.run(server._search_documentation_impl({"query": "q", "search_mode": "hybrid"}))
+    assert isinstance(served, server.ToolFailure)
+    assert "milvus down" in served[0].text
+
+
+def test_health_probe_queries_milvus_when_the_policy_permits_no_source(milvus_down, monkeypatch):
+    monkeypatch.setattr(runtime, "_access_policies", {"": ScopeSourcesPolicy({"docs:read": ("a",)}, ())})
+    probe = asyncio.run(server._query_probe())
+    assert probe["status"] == "unhealthy"
+    assert "milvus down" in probe["error"]

@@ -387,20 +387,18 @@ class MilvusService:
         source_files: Optional[List[str]] = None,
         source_names: Optional[List[str]] = None,
         metadata_contains: Optional[List[str]] = None,
-        raise_on_error: bool = False,
     ) -> List[Dict]:
         """Search for similar chunks with optional scalar and metadata filters.
 
-        A Milvus error is logged and gives an empty list, unless
-        ``raise_on_error`` is set.
+        A Milvus error is logged and raised, because an empty list means that
+        nothing matches.
         """
         logger.info(
             f"Searching with limit {limit}, chunk_types: {chunk_types}, source_files: {source_files}, source_names: {source_names}, metadata_contains: {metadata_contains}"
         )
 
         # A query vector from a model of a different size than the indexed one
-        # makes Milvus reject the search, which the handler below would turn into
-        # a silent empty result. Fail loudly instead, outside that handler.
+        # makes Milvus reject the search with an error that does not name the fix.
         expected_dim = self.vector_dim()
         if expected_dim is not None and len(query_vector) != expected_dim:
             raise ValueError(
@@ -495,10 +493,8 @@ class MilvusService:
 
             return formatted_hits
         except Exception as e:
-            if raise_on_error:
-                raise
             logger.error(f"Search failed: {e}")
-            return []  # Return empty list instead of None on error
+            raise
 
     def get_collection_stats(self) -> Dict:
         """Get collection statistics."""
@@ -510,7 +506,10 @@ class MilvusService:
             raise
 
     def get_chunk(self, chunk_id: str) -> Optional[Dict]:
-        """Fetch a single chunk by its primary key, or None if absent."""
+        """Fetch a single chunk by its primary key, or None if absent.
+
+        A Milvus error is logged and raised.
+        """
         try:
             rows = self.client.get(
                 collection_name=self.collection_name,
@@ -520,7 +519,7 @@ class MilvusService:
             return rows[0] if rows else None
         except Exception as e:
             logger.error(f"Failed to fetch chunk {chunk_id}: {e}")
-            return None
+            raise
 
     def query_by_field(
         self,
@@ -547,6 +546,8 @@ class MilvusService:
         middleware, never the client; a name that could break the quoted
         literal is dropped, so it fails closed, and an empty list matches
         nothing.
+
+        A Milvus error is logged and raised, here and in the other lookups.
         """
         expr = f'{_check_field(field)} == "{_safe_id(value)}"'
         if chunk_type is not None:
@@ -569,7 +570,7 @@ class MilvusService:
             )
         except Exception as e:
             logger.error(f"Failed to query {field}=={value!r}: {e}")
-            return []
+            raise
         if len(rows) >= limit:
             logger.warning(
                 f"query_by_field({field}=={value!r}) returned the {limit}-row cap; "
@@ -618,7 +619,7 @@ class MilvusService:
             )
         except Exception as e:
             logger.error(f"Failed to query {expr!r}: {e}")
-            return []
+            raise
         if len(rows) >= limit:
             logger.warning(f"Query {expr!r} returned the {limit}-row cap; some chunks may be omitted.")
         return rows
@@ -707,30 +708,22 @@ class MilvusService:
         small ``chunk_type`` column (never content/metadata), so it discovers
         every type — including custom ones emitted by extension chunking
         strategies — without loading the corpus into memory and without the
-        per-query row cap. Called once at server startup to tailor the tool list;
-        the caller caches the result.
+        per-query row cap. The caller caches the result, so a Milvus error is
+        raised: a cached partial set would hide tools until a restart.
         """
         types: set = set()
-        try:
-            iterator = self.client.query_iterator(
-                collection_name=self.collection_name,
-                filter="",
-                output_fields=["chunk_type"],
-                batch_size=batch_size,
-            )
-        except Exception as e:
-            logger.error(f"Failed to enumerate chunk types: {e}")
-            return types
+        iterator = self.client.query_iterator(
+            collection_name=self.collection_name,
+            filter="",
+            output_fields=["chunk_type"],
+            batch_size=batch_size,
+        )
         try:
             while True:
                 batch = iterator.next()
                 if not batch:
                     break
                 types.update(row["chunk_type"] for row in batch if row.get("chunk_type"))
-        except Exception as e:
-            # Degrade gracefully rather than crash tool listing at startup; return
-            # whatever was gathered before the failure.
-            logger.error(f"Failed while enumerating chunk types: {e}")
         finally:
             iterator.close()
         return types

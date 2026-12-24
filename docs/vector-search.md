@@ -117,7 +117,7 @@ The people you share the package with run it through `uvx` and do not rebuild an
 
 The server always provides `search_docs` and `health`. It provides each other tool only when the index contains the chunks that the tool reads. Every tool that returns chunks applies the source policy of the endpoint. For an ID from a source that the caller cannot read, the tool returns the same answer as for an ID that does not exist. Under a source policy, that answer ends with a note that the caller may not have access to every source. See [Keep source names private](auth.md#keep-source-names-private).
 
-If an argument is invalid or a tool raises an exception, the result has `isError: true` and contains the error message. An empty search and an unknown ID are not errors.
+If an argument is invalid or a tool raises an exception, the result has `isError: true` and contains the error message. A failed Milvus query is an error in the `semantic` and `hybrid` modes and in the lookup tools. The `keyword` mode does not query Milvus. An empty search and an unknown ID are not errors.
 
 The following sections describe the tools.
 

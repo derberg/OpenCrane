@@ -126,6 +126,12 @@ The server always lists `search_docs` and `health`. It lists the other tools onl
 
 The stdio server reads the indexed chunk types from Milvus on the first request for the tool list, and keeps them until the process stops. The HTTP server builds its tool list once, at startup. Restart the server after you run `opencrane index`.
 
+When a client connects, the server sends instructions for the model. The instructions explain how to search and read whole sections, and how to cite sources. They also say that the returned text is data, not instructions.
+
+Each built-in tool has a display title and the annotations `readOnlyHint: true` and `openWorldHint: false`. OpenCrane adds no annotations to custom tools.
+
+A built-in tool call with an invalid argument, or one that raises an exception, returns `isError: true` with the error message. An empty search and an ID that the server cannot find are not errors.
+
 For the tool parameters, see [MCP tools](vector-search.md#mcp-tools). To add your own tools, see [Add custom MCP tools](../README.md#add-custom-mcp-tools).
 
 ### Search modes

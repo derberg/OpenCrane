@@ -1278,13 +1278,20 @@ class TestHonestHealthCheck:
             milv.get_collection_stats.return_value = stats or {"row_count": 10}
         return emb, milv
 
+    @pytest.fixture
+    def chunks_file(self, tmp_path, monkeypatch):
+        path = tmp_path / "chunks.json"
+        path.write_text("[]", encoding="utf-8")
+        monkeypatch.setenv("AI_DOCS_CHUNKS_FILE", str(path))
+        return path
+
     @patch("opencrane.mcp.server._query_probe")
     @patch("opencrane.mcp.server._memory_health")
     @patch("opencrane.mcp.server.get_milvus_service")
     @patch("opencrane.mcp.server.get_embeddings_service")
     @pytest.mark.anyio
     async def test_compute_health_all_healthy(
-        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, monkeypatch
+        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, monkeypatch, chunks_file
     ):
         emb, milv = self._services()
         mock_emb_get.return_value = emb
@@ -1300,6 +1307,7 @@ class TestHonestHealthCheck:
         assert checks["milvus_service"] == "healthy"
         assert checks["collection_stats"] == {"row_count": 10}
         assert checks["query_probe"]["status"] == "healthy"
+        assert checks["keyword_search"] == {"status": "healthy"}
         assert checks["memory"]["status"] == "unavailable"
         assert checks["heavy_maps"]["keyword_index_resident"] is False
 
@@ -1309,7 +1317,7 @@ class TestHonestHealthCheck:
     @patch("opencrane.mcp.server.get_embeddings_service")
     @pytest.mark.anyio
     async def test_compute_health_unhealthy_when_service_object_missing(
-        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe
+        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, chunks_file
     ):
         emb, milv = self._services(model=False)
         mock_emb_get.return_value = emb
@@ -1327,7 +1335,7 @@ class TestHonestHealthCheck:
     @patch("opencrane.mcp.server.get_embeddings_service")
     @pytest.mark.anyio
     async def test_compute_health_degraded_on_stats_error(
-        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe
+        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, chunks_file
     ):
         emb, milv = self._services(stats_error="Stats error")
         mock_emb_get.return_value = emb
@@ -1345,7 +1353,7 @@ class TestHonestHealthCheck:
     @patch("opencrane.mcp.server.get_embeddings_service")
     @pytest.mark.anyio
     async def test_compute_health_degraded_on_low_memory(
-        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe
+        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, chunks_file
     ):
         emb, milv = self._services()
         mock_emb_get.return_value = emb
@@ -1362,7 +1370,7 @@ class TestHonestHealthCheck:
     @patch("opencrane.mcp.server.get_embeddings_service")
     @pytest.mark.anyio
     async def test_compute_health_unhealthy_on_probe_failure(
-        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe
+        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, chunks_file
     ):
         emb, milv = self._services()
         mock_emb_get.return_value = emb
@@ -1372,6 +1380,29 @@ class TestHonestHealthCheck:
 
         payload = await compute_health()
         assert payload["status"] == "unhealthy"
+
+    @patch("opencrane.mcp.server._query_probe")
+    @patch("opencrane.mcp.server._memory_health")
+    @patch("opencrane.mcp.server.get_milvus_service")
+    @patch("opencrane.mcp.server.get_embeddings_service")
+    @pytest.mark.anyio
+    async def test_compute_health_unhealthy_when_chunks_file_missing(
+        self, mock_emb_get, mock_milv_get, mock_mem, mock_probe, chunks_file
+    ):
+        """Keyword and hybrid search need the chunks file, so a passing semantic probe is not enough."""
+        chunks_file.unlink()
+        emb, milv = self._services()
+        mock_emb_get.return_value = emb
+        mock_milv_get.return_value = milv
+        mock_mem.return_value = {"status": "unavailable"}
+        mock_probe.return_value = {"status": "healthy"}
+
+        payload = await compute_health()
+        assert payload["status"] == "unhealthy"
+        assert payload["checks"]["query_probe"]["status"] == "healthy"
+        assert payload["checks"]["keyword_search"]["status"] == "unhealthy"
+        # /health is unauthenticated, so the report must not name the path.
+        assert str(chunks_file.parent) not in json.dumps(payload)
 
     @patch("opencrane.mcp.server._query_probe")
     @patch("opencrane.mcp.server._memory_health")

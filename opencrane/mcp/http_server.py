@@ -120,16 +120,21 @@ class _CallerScopedFastMCP(FastMCP):
 
 def _register(mcp, name, description, input_schema, handler):
     """Register an existing handler + hand-built schema as a FastMCP tool."""
+    from opencrane.mcp import server as s
+
+    async def call(arguments: dict):
+        return s.to_tool_result(await handler(arguments))
+
     mcp._tool_manager._tools[name] = Tool(
-        fn=handler,
+        fn=call,
         name=name,
-        title=None,
+        title=s.BUILTIN_TOOL_TITLES.get(name),
         description=description,
         parameters=input_schema,
         fn_metadata=FuncMetadata(arg_model=_PassthroughArgModel),
         is_async=True,
         context_kwarg=None,
-        annotations=None,
+        annotations=s.BUILTIN_TOOL_ANNOTATIONS if name in s.BUILTIN_TOOL_NAMES else None,
     )
 
 
@@ -442,6 +447,7 @@ def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
     passed through to the OAuth wiring so the resource identifier matches the path.
     """
     from opencrane.mcp.auth.wiring import build_fastmcp_auth
+    from opencrane.mcp.server import SERVER_INSTRUCTIONS
 
     auth_kwargs = build_fastmcp_auth(auth_config, resource_url_suffix=resource_url_suffix)
     logger.info(f"MCP HTTP auth mode ({streamable_http_path}): {auth_config.type}")
@@ -449,6 +455,7 @@ def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
     source_keys = _advertised_source_keys(auth_config)
     mcp = _CallerScopedFastMCP(
         "opencrane",
+        instructions=SERVER_INSTRUCTIONS,
         endpoint_source_keys=source_keys,
         stateless_http=True,
         json_response=False,

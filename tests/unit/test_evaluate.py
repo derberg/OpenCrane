@@ -268,8 +268,7 @@ def test_a_missing_index_stops_before_milvus_creates_it(index, monkeypatch):
 def test_a_missing_collection_says_to_run_index(index):
     index.milvus.client.has_collection.return_value = False
     index.milvus.collection_name = "my_docs"
-    index.milvus.uri = "http://localhost:19530"
-    with pytest.raises(ev.EvalError, match="No collection 'my_docs' at http://localhost:19530. Run 'opencrane index' first"):
+    with pytest.raises(ev.EvalError, match="Milvus has no collection 'my_docs'. Run 'opencrane index' first"):
         ev.evaluate(QUESTIONS, [1], ["semantic"])
     assert index.calls == []
     # Keyword search reads the chunks file only.

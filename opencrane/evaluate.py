@@ -258,7 +258,7 @@ def _check_index(modes: list[str]) -> None:
         milvus = server.get_milvus_service()
         if not milvus.client.has_collection(milvus.collection_name):
             raise EvalError(
-                f"No collection {milvus.collection_name!r} at {milvus.uri}. "
+                f"Milvus has no collection {milvus.collection_name!r}. "
                 "Run 'opencrane index' first, or set MILVUS_COLLECTION."
             )
 

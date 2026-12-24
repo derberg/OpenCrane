@@ -322,3 +322,18 @@ def test_keyword_index_concurrent_first_queries_build_once(monkeypatch):
     assert len(calls) == 1
     assert len(results) == 4
     assert all(r == results[0] for r in results)
+
+
+def test_source_available_follows_the_chunks_file(tmp_path):
+    path = tmp_path / "chunks.json"
+    svc = KeywordSearchService(chunks_path=path)
+    assert svc.source_available() is False
+
+    path.write_text("[]", encoding="utf-8")
+    assert svc.source_available() is True
+    assert svc.index_resident is False
+
+
+def test_source_available_for_injected_chunks(tmp_path):
+    svc = KeywordSearchService(chunks=[], chunks_path=tmp_path / "missing.json")
+    assert svc.source_available() is True

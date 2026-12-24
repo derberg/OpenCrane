@@ -110,6 +110,17 @@ class KeywordSearchService:
         """True once the BM25 index has been built and is held in memory."""
         return self._bm25 is not None
 
+    def source_available(self) -> bool:
+        """True when the chunks to search exist. Does not build the index.
+
+        Every search stats the chunks file, so a missing file breaks search even
+        when the index is resident.
+        """
+        if self._chunks is not None or self._chunks_path.is_file():
+            return True
+        logger.error("Chunks file not found: %s", self._chunks_path)
+        return False
+
     def _current_signature(self) -> Tuple:
         if self._chunks is not None:
             return ("injected",)

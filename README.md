@@ -472,6 +472,7 @@ The HTTP transport of `opencrane serve` exposes `GET /health` for the liveness a
 - The embedding model and query prompt in use, and the source of each: `env`, `index`, or `default`
 - Collection statistics, such as the row count
 - A test search for one result, with a timeout
+- Presence of the chunks file (`chunks.json`), which keyword and hybrid search need
 - Free memory, read from the cgroup
 - Whether the keyword search index, which uses the Best Matching 25 (BM25) ranking function, is already loaded in memory
 
@@ -481,7 +482,7 @@ The overall `status` is the worst status of the individual checks. The following
 |---|---|---|
 | `healthy` | `200` | Serving queries normally |
 | `degraded` | `200` | Still serving, but a check found a problem: a slow probe, low memory headroom, or missing collection stats |
-| `unhealthy` | `503` | Cannot serve a query, because a service is down or the probe failed or timed out |
+| `unhealthy` | `503` | Some or all queries fail, because a service is down, the chunks file is missing, or the probe failed or timed out |
 | `initializing` | `503` | Services failed to load at startup, for example because Milvus was unreachable. The server tries again every few seconds until they load. |
 
 The following example shows a response with the `200` status code:
@@ -512,6 +513,9 @@ The following example shows a response with the `200` status code:
     "query_probe": {
       "status": "healthy",
       "latency_ms": 143.7
+    },
+    "keyword_search": {
+      "status": "healthy"
     }
   }
 }

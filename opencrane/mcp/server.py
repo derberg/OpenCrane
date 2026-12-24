@@ -625,11 +625,17 @@ def _get_indexed_chunk_types() -> set[str]:
     Queried once from Milvus at startup (pulling only the tiny ``chunk_type``
     column, never the corpus) and cached, so the server can tailor its tool list
     without loading chunks into memory and without depending on a sidecar file
-    that could get separated from the database.
+    that could get separated from the database. A failed read gives an empty set
+    that is not cached, so the next call reads again.
     """
     global _chunk_types_cache
     if _chunk_types_cache is None:
-        _chunk_types_cache = get_milvus_service().distinct_chunk_types()
+        milvus = get_milvus_service()
+        try:
+            _chunk_types_cache = milvus.distinct_chunk_types()
+        except Exception as exc:
+            logger.error(f"Failed to enumerate chunk types: {exc}")
+            return set()
     return _chunk_types_cache
 
 
@@ -1368,13 +1374,14 @@ async def rank_chunks(
     when its best cosine similarity is lower and no chunk holds every query term.
     ``use_cutoff=False`` ignores the setting.
 
-    ``raise_on_error=True`` also raises the Milvus and reranker errors that a
-    served search logs and replaces with an empty or unreranked result.
+    A Milvus error is raised in the semantic and hybrid modes. Hybrid does not
+    fall back to keyword results, because the caller could not tell that they
+    are worse. ``raise_on_error=True`` also raises the reranker errors that a
+    served search logs and replaces with an unreranked result.
     """
     config = get_config()
     if alpha is None:
         alpha = max(0.0, min(1.0, config.hybrid_alpha))
-    strict = {"raise_on_error": True} if raise_on_error else {}
     # A reranker gets RERANK_DEPTH candidates (never fewer than limit) so it can
     # promote chunks the first stage ranked below the cut.
     # Capped like the hybrid pool: Milvus rejects a topk above 16384.
@@ -1404,7 +1411,6 @@ async def rank_chunks(
             chunk_types=chunk_types,
             source_names=source_names,
             metadata_contains=metadata_contains,
-            **strict,
         )
 
     def _keyword_results(arm_limit: int = fetch_limit) -> list[dict]:
@@ -1420,8 +1426,8 @@ async def rank_chunks(
     def _below_cutoff(semantic: list[dict]) -> bool:
         # The cutoff judges the query, not each result: hybrid scores are relative
         # to the other candidates, and a keyword-only hit has no cosine score.
-        # No semantic results also means a failed Milvus search, so they never
-        # turn the keyword results into "No results found."
+        # Without semantic results there is no score to judge, so the keyword
+        # results stay.
         cutoff = config.semantic_min_score
         if not use_cutoff or cutoff is None or not semantic:
             return False
@@ -1439,7 +1445,9 @@ async def rank_chunks(
         if reranker is None or not candidates:
             return candidates
         loop = asyncio.get_event_loop()
-        return await loop.run_in_executor(None, partial(apply_reranker, reranker, query, candidates, limit, **strict))
+        return await loop.run_in_executor(
+            None, partial(apply_reranker, reranker, query, candidates, limit, raise_on_error=raise_on_error)
+        )
 
     if search_mode == "semantic":
         results = _semantic_results()
@@ -1702,7 +1710,6 @@ async def _search_documentation_impl(
             metadata_contains=metadata_contains,
             reranker=reranker,
             use_cutoff=rerank,
-            raise_on_error=raise_on_error,
         ))
 
     except Exception as e:

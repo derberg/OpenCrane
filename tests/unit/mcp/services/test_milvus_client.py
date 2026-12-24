@@ -72,12 +72,33 @@ class TestMilvusService:
         index_params_mock.add_index.assert_any_call(field_name="clause_id", index_type="INVERTED")
         index_params_mock.add_index.assert_any_call(field_name="parent_chunk_id", index_type="INVERTED")
         assert index_params_mock.add_index.call_count == 5
-        # Verify create_collection was called
+        # Milvus Lite gets its indexes in a separate call that does not wait.
         mock_client.create_collection.assert_called_once_with(
             collection_name=service.collection_name,
             schema=schema_mock,
-            index_params=index_params_mock
         )
+        mock_client.create_index.assert_called_once_with(
+            collection_name=service.collection_name,
+            index_params=index_params_mock,
+            sync=False,
+        )
+        mock_client.load_collection.assert_called_once_with(collection_name=service.collection_name)
+
+    @patch('opencrane.mcp.services.milvus_client.MilvusClient')
+    def test_create_collection_on_server_passes_index_params(self, mock_client_class, monkeypatch):
+        """A Milvus server builds and waits for the indexes inside create_collection."""
+        monkeypatch.setenv("MILVUS_DB_PATH", "")
+        mock_client = mock_client_class.return_value
+
+        service = MilvusService()
+        service.create_collection()
+
+        mock_client.create_collection.assert_called_once_with(
+            collection_name=service.collection_name,
+            schema=mock_client.create_schema.return_value,
+            index_params=mock_client.prepare_index_params.return_value,
+        )
+        mock_client.create_index.assert_not_called()
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_load_collection_failure(self, mock_client_class):

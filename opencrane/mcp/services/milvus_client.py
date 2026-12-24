@@ -284,12 +284,31 @@ class MilvusService:
 
         extra = {"properties": {_EMBEDDING_METADATA_KEY: description}} if description else {}
         try:
-            self.client.create_collection(
-                collection_name=self.collection_name,
-                schema=schema,
-                index_params=index_params,
-                **extra,
-            )
+            if self.uri.startswith("http"):
+                self.client.create_collection(
+                    collection_name=self.collection_name,
+                    schema=schema,
+                    index_params=index_params,
+                    **extra,
+                )
+            else:
+                # Given index_params, create_collection waits for each index and
+                # cannot be told not to. The wait calls AllocTimestamp, which
+                # Milvus Lite does not implement, so its in-process server logs
+                # an error traceback for every index. Lite builds an index during
+                # CreateIndex or the load that follows and always reports it as
+                # finished, so there is nothing to wait for.
+                self.client.create_collection(
+                    collection_name=self.collection_name,
+                    schema=schema,
+                    **extra,
+                )
+                self.client.create_index(
+                    collection_name=self.collection_name,
+                    index_params=index_params,
+                    sync=False,
+                )
+                self.client.load_collection(collection_name=self.collection_name)
             self._vector_dim = dim
             self._embedding_metadata = embedding_metadata
             logger.info("Collection created successfully")

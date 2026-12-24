@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.40.0](https://github.com/derberg/OpenCrane/compare/v0.39.0...v0.40.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* OpenCrane requires `mcp` 2.4.1 or a later 2.4 release, and no longer works with 1.x. If your project pins an older `mcp`, remove the pin. If your extensions import from `mcp`, update them with the [SDK migration guide](https://github.com/modelcontextprotocol/python-sdk/blob/v2.4.1/docs/migration.md): `mcp.server.fastmcp` is gone, and the fields of MCP types have snake_case names in Python, for example `mime_type` instead of `mimeType`. If `PUBLIC_URL` has no path, the OAuth metadata now gives it without a trailing slash. If your identity provider copies that value into the `aud` claim, remove the trailing slash from `oidc.audience`, or list both values. You do not have to rebuild the index.
+
+### Features
+
+* move both MCP transports to MCP SDK v2 and the 2026-07-28 specification ([#131](https://github.com/derberg/OpenCrane/issues/131)) ([62169f4](https://github.com/derberg/OpenCrane/commit/62169f4a89c433c95fa91db8a7e62b2bbcad4fd1))
+* return `search_docs` results as `structuredContent` next to the text ([62169f4](https://github.com/derberg/OpenCrane/commit/62169f4a89c433c95fa91db8a7e62b2bbcad4fd1))
+
 ## [0.39.0](https://github.com/derberg/OpenCrane/compare/v0.38.0...v0.39.0) (2026-12-24)
 
 

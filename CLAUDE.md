@@ -43,6 +43,7 @@ opencrane/                  # Main Python package
 ├── templates.py            # Files that `opencrane init` and `opencrane pack` write
 ├── container_env.py        # Embedding settings for the generated container image build
 ├── pack.py                 # `opencrane pack`: builds a uvx-installable MCP server package
+├── evaluate.py             # `opencrane eval`: scores retrieval against labeled questions
 ├── visualize.py            # `opencrane visualize`: embedding-placement HTML (needs viz extras)
 ├── fences/                 # Fence type configuration API
 ├── mcp/                    # MCP server (stdio + HTTP transport)
@@ -69,6 +70,7 @@ tests/
 └── conftest.py             # Session fixtures, temp dirs
 docs/                       # User documentation
 scripts/worktree.sh         # Per-topic git worktrees
+scripts/eval-gate.sh        # Retrieval gate that CI runs, on tests/fixtures/eval/
 ```
 
 ## Tech stack
@@ -164,12 +166,13 @@ Config is auto-discovered from the file that the `extensions` key in `.opencrane
 - **Source names are private to the callers who may read them**: `tools/list` names only the caller's sources (`_caller_source_keys`, `[]` when the decision raises). HTTP rebuilds `search_docs` per request in `_CallerScopedFastMCP`, within the endpoint's `_advertised_source_keys` limit. When the caller's policy hides a configured source (`_policy_hides_sources`), an empty search answers `No results.` plus `ACCESS_RESTRICTED_NOTE` and the endpoint's `access_hint`, and a dropped requested name or a lookup miss gets the note as an extra content block, so a denied name and a missing one get the same answer. A single-block `auth` key (`access_hint` included) next to a named endpoint fails startup
 - **Container image cannot drift from the embeddings**: the `settings` stage of the generated Dockerfile runs `python -m opencrane.container_env`, which reads the build args through `Config` and the top-level fields of `embeddings.json` in any key order. It skips the `embeddings` list without decoding it, and a file it cannot parse fails the build with its own error. The Dockerfile installs `opencrane>=` the version that rendered it, so a cached deps layer cannot hold a release without `container_env`. It writes `/build/image.env` with the recorded model, the trust flags from `resolve_trust_remote_code`, and `EMBEDDING_QUERY_PROMPT`, `EMBEDDING_DTYPE` and `EMBEDDING_DEVICE` only when the build sets them. An `EMBEDDING_MODEL` or `EMBEDDING_QUERY_PROMPT` build arg that differs from `embeddings.json` fails the build, because the server would refuse to start against the index. The model download, `opencrane index`, and the runtime entrypoint source that file. Each line sets its variable only when it is unset, so `docker run -e` still wins. An unset query prompt stays unset, so the server uses the value that the index records
 - **Vector size follows the embedding model**: `index` sizes the `embedding` field from the embeddings file and rebuilds a collection of another size. `MilvusService.search` raises on a wrong-size query vector instead of returning empty results
+- **`eval` scores the served ranking**: `rank_chunks` in `mcp/server.py` ranks and groups the results, `_search_documentation_impl` applies the source policy and formats the text, and `evaluate.py` calls `rank_chunks` directly, without the policy. `eval` passes `raise_on_error=True`, because a served search hides Milvus and reranker errors, which would count as misses. It runs one search per k, because hybrid min-max scores depend on the candidates that the limit fetches. One process measures one index: the server caches its services, and peak RSS never goes down, so a comparison reads an earlier `--json` report (`--baseline`). Bump `REPORT_VERSION` when a report field changes meaning. Questions in this public repository are invented, never from real users
 - **Prose navigation metadata**: `_annotate_prose_navigation` in `rag/chunker.py` adds `heading_path`, `clause_id`, `parent_chunk_id`, `position`, and `prev_chunk_id`/`next_chunk_id` to prose chunks, one page at a time (a new `source_url` or page-title H1 starts a page). `get_section` reads the indexed `clause_id`/`parent_chunk_id` columns, which upgrade like `list_id`/`table_id`. The server lists the tool only when an indexed prose chunk has `position`
 - **Per-page `source_url` from the companion `llms.txt`**: `llms-full.txt` page headings carry no URLs. Only a file that the built-in `inline_file` fence handler inlines starts with a `### {source_url}` heading. The `chunk` step recovers each chunk's page URL by joining the clean content to the standard `llms.txt` index, matched positionally per source and validated by H1 title. External `llmstxt` sources contribute their fetched companion `llms.txt` (real per-page URLs) or a synthesized index from their `docs_url`
 
 ## CI/CD
 
-- **test-coverage.yml**: runs on PRs to main, enforces 100% coverage
+- **test-coverage.yml**: runs on PRs to main, enforces 100% coverage, then runs `scripts/eval-gate.sh`, which fails when a retrieval score drops below its minimum
 - **release-please.yml**: on push to `main`, maintains a release PR that computes the next version from conventional commits, writes `CHANGELOG.md` and bumps `pyproject.toml`. Merging it tags and creates the GitHub release. Never hand-edit the version, changelog or tags, because release-please owns them and `.release-please-manifest.json` tracks the current version. `bump-minor-pre-major` is on, so before 1.0 a breaking change bumps the minor version, not to 1.0.0
 - **publish-pypi.yml**: publishes to PyPI on GitHub release (trusted publisher, OIDC). Also runnable manually with a tag input, needed because a release created with the default GITHUB_TOKEN cannot trigger another workflow; setting a `RELEASE_PLEASE_TOKEN` PAT removes that step
 - Actions pinned by SHA with tag comments

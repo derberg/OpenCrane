@@ -98,12 +98,16 @@ class CrossEncoderReranker:
         return rescored
 
 
-def apply_reranker(reranker, query: str, candidates: list[dict], limit: int) -> list[dict]:
+def apply_reranker(
+    reranker, query: str, candidates: list[dict], limit: int, *, raise_on_error: bool = False
+) -> list[dict]:
     """Run *reranker* over *candidates* and cut the result to *limit*.
 
     Failure policy: a reranker that raises, or returns something other than a
     list, must not break search. The function logs the error as a warning and
     returns the unreranked candidates in fused or backend order, cut to *limit*.
+    With *raise_on_error* the error is raised instead, so a measurement never
+    reports unreranked results as reranked ones.
     """
     try:
         rerank = getattr(reranker, "rerank", reranker)
@@ -111,6 +115,8 @@ def apply_reranker(reranker, query: str, candidates: list[dict], limit: int) -> 
         if not isinstance(reranked, list):
             raise TypeError(f"reranker returned {type(reranked).__name__}, expected list")
     except Exception as exc:
+        if raise_on_error:
+            raise
         logger.warning(f"Reranker failed, returning unreranked results: {exc}")
         return candidates[:limit]
     return reranked[:limit]

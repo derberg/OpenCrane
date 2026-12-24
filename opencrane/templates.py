@@ -374,6 +374,7 @@ To add the endpoint to Cursor, add the following entry to `mcp.json`:
 | `opencrane chunk` | Splits the documentation into chunks |
 | `opencrane embed` | Generates an embedding vector for each chunk |
 | `opencrane index` | Loads the chunks and vectors into Milvus |
+| `opencrane eval` | Scores the search results against a file of labeled questions |
 | `opencrane serve` | Starts the MCP server over stdio, or over HTTP on port 8000 with `--transport http` |
 | `opencrane inspect` | Opens the MCP Inspector web UI, connected to the server |
 | `opencrane pack` | Packages the server and its data for `uvx` |

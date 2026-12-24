@@ -28,6 +28,7 @@ This README covers the following topics:
     - [chunk](#chunk-the-documentation-with-opencrane-chunk)
     - [embed](#generate-embeddings-with-opencrane-embed)
     - [index](#index-the-embeddings-in-milvus-with-opencrane-index)
+    - [eval](#measure-the-search-quality-with-opencrane-eval)
     - [serve](#start-the-mcp-server-with-opencrane-serve)
     - [pack](#package-the-server-with-opencrane-pack)
     - [inspect](#open-the-mcp-inspector-with-opencrane-inspect)
@@ -337,6 +338,69 @@ The following command replaces the existing data:
 DROP_EXISTING=true opencrane index
 ```
 
+#### Measure the search quality with `opencrane eval`
+
+The `opencrane eval` command runs a file of labeled questions against your index and scores the results. Use the scores to choose an embedding model, a reranker, or search settings for your own documentation. The command uses the same ranking as the `search_docs` tool. It searches all sources and does not apply the source policy from [Authentication and authorization](#authentication-and-authorization).
+
+First, write the questions in a YAML file. The following example shows a question with an answer and a question that the documentation does not answer:
+
+```yaml
+- query: How do I rotate the signing keys?
+  expected: [https://docs.example.com/security/keys]
+- query: How do I bake bread?
+  expected: []
+```
+
+Each question needs both keys. The `expected` key takes one label or a list of labels. The following table lists the types of labels:
+
+| Label | Matches |
+|---|---|
+| Page URL | Any chunk that has this page as its `source_url` in `chunks.json`. The label stays valid when you chunk the documentation again. |
+| Page URL with a section anchor | Any chunk of the section |
+| Source file | Any chunk of the `source_file` in `chunks.json` |
+| Chunk ID | One chunk |
+
+A file with the `.jsonl` extension holds one JSON object with the same keys on each line.
+
+> [!CAUTION]
+> The questions file and the JSON report contain the full text of every question. Questions from real users can contain personal data. Before you commit either file, check the questions.
+
+The command has the following syntax:
+
+```bash
+opencrane eval {QUESTIONS_FILE} [--config {MODULE}:{CLASS}] [--mode {MODE}] [--k {NUMBER}] [--json {PATH}] [--baseline {PATH}] [--min {RUN}.{METRIC}={VALUE}]
+```
+
+The command accepts the following flags:
+
+| Flag | Description |
+|---|---|
+| `--mode {MODE}` | Search mode to measure: `semantic`, `keyword`, or `hybrid`. Repeat the flag for more modes. By default, the command measures all modes. |
+| `--k {NUMBER}` | Number of results to score recall at. Repeat the flag for more values. The default values are 1, 5, and 10, and the maximum is 50. |
+| `--json {PATH}` | Writes the report with the details of each question to a JSON file. With `-`, the command prints the JSON report instead of the text report. |
+| `--baseline {PATH}` | Compares the scores with an earlier `--json` report. Both runs need the same questions and the same largest `--k` value. |
+| `--min {RUN}.{METRIC}={VALUE}` | Exits with an error when the score is lower than the value, for example `--min hybrid.recall@5=0.8`. Repeat the flag for more scores. The metric is `recall@{NUMBER}` or `mrr`. For a run with the reranker, add `+rerank` to the mode, for example `hybrid+rerank.mrr=0.7`. |
+
+When a [reranker](docs/architecture.md#search-modes) is configured, the command measures each mode without the reranker and then with it. The report contains the following values:
+
+- Recall at each number of results, which is the share of the expected labels that the search finds
+- Mean reciprocal rank (MRR), which is 1 when the first result is always correct and lower when the correct result comes later
+- Query latency as the median (p50) and the 95th percentile (p95), without the time to load the models
+- Peak memory of the process
+- Questions with an expected label that the search did not find
+- Top scores of the questions with and without an answer, when the file has a question without an answer
+
+MRR and latency come from the search with the largest `--k` value. The text report leaves out the top scores of hybrid search without a reranker, because they are relative to the other results of the same query.
+
+To compare two embedding models, build one index for each model and measure each index in its own run. The following commands compare two indexes that you built from the same chunks:
+
+```bash
+MILVUS_DB_PATH={FIRST_DB_PATH} opencrane eval {QUESTIONS_FILE} --json first.json
+MILVUS_DB_PATH={SECOND_DB_PATH} opencrane eval {QUESTIONS_FILE} --baseline first.json
+```
+
+The second command prints each value as `{FIRST} -> {SECOND}` and lists the search and embedding settings that differ. It does not compare how the documentation was chunked. A Milvus or reranker error stops the command, so an error never counts as a missed question.
+
 #### Start the MCP server with `opencrane serve`
 
 The `opencrane serve` command starts the MCP server. It has the following syntax:
@@ -561,7 +625,7 @@ Every `opencrane` command reads the following variable:
 
 | Variable | Default | Description |
 |---|---|---|
-| `LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`, in uppercase or lowercase. OpenCrane writes its log to stderr. `opencrane fetch` also appends it to `.opencrane/fetch_docs.log`. An unknown value logs one warning and uses `INFO`. |
+| `LOG_LEVEL` | `INFO` | Log level: `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL`, in uppercase or lowercase. OpenCrane writes its log to stderr. `opencrane fetch` also appends it to `.opencrane/fetch_docs.log`. An unknown value logs one warning and uses `INFO`. `opencrane eval` logs at `WARNING` when the variable is unset. |
 
 #### Variables for the `fetch` step
 

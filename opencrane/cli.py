@@ -356,6 +356,69 @@ def index(config_path, chunks_file, embeddings_file):
         sys.exit(1)
 
 
+@main.command(name="eval", cls=_ColorCommand)
+@click.argument("questions_file", type=click.Path(exists=True, dir_okay=False))
+@click.option("--config", "config_path", default=None,
+              help="Config class as module:Class, or path to a Python file defining Config")
+@click.option("--mode", "modes", multiple=True,
+              type=click.Choice(["semantic", "keyword", "hybrid"], case_sensitive=False),
+              help="Search mode to measure; repeat for more (default: all three)")
+@click.option("--k", "ks", multiple=True, type=click.IntRange(1, 50),
+              help="Number of results to score recall at; repeat for more (default: 1, 5, 10)")
+@click.option("--json", "json_file", default=None, type=click.Path(dir_okay=False, allow_dash=True),
+              help="Write the report as JSON to this file, or to stdout with - (replaces the text report)")
+@click.option("--baseline", default=None, type=click.Path(exists=True, dir_okay=False),
+              help="Report from an earlier --json run to print side by side")
+@click.option("--min", "minimums", multiple=True, metavar="RUN.METRIC=VALUE",
+              help="Exit with an error below this score, e.g. hybrid.recall@5=0.8; repeat for more")
+def eval_command(questions_file, config_path, modes, ks, json_file, baseline, minimums):
+    """Score retrieval against a file of labeled questions."""
+    try:
+        import json
+        import logging
+        import os
+        from pathlib import Path
+        from opencrane import evaluate as ev
+
+        load_config(config_path)
+        if config_path:
+            # The server module resolves the project reranker itself, see serve.
+            os.environ["OPENCRANE_CONFIG"] = config_path
+
+        modes = list(dict.fromkeys(modes)) or ["semantic", "keyword", "hybrid"]
+        ks = sorted(set(ks)) or list(ev.DEFAULT_KS)
+        if baseline and json_file == "-":
+            raise ev.EvalError("--baseline changes only the text report, which --json - replaces. Write the JSON to a file.")
+        # Everything that can be wrong in the arguments is checked before the
+        # models load.
+        if json_file and not Path(json_file).parent.is_dir():
+            raise ev.EvalError(f"The directory of {json_file} does not exist")
+        questions = ev.load_questions(Path(questions_file))
+        thresholds = [ev.parse_threshold(text) for text in minimums]
+        ev.check_threshold_names(thresholds, ks, modes, questions)
+        before = ev.load_baseline(Path(baseline), questions, ks) if baseline else None
+
+        import opencrane.mcp.server  # noqa: F401 - configures logging on import
+        if not os.environ.get("LOG_LEVEL"):
+            # The server logs several INFO lines for every search.
+            logging.getLogger().setLevel(logging.WARNING)
+
+        report = ev.evaluate(questions, ks, modes, progress=lambda text: _info(text, err=True))
+        if json_file != "-":
+            click.echo(ev.format_report(report, before))
+        if json_file:
+            with click.open_file(json_file, "w", encoding="utf-8") as out:
+                out.write(json.dumps(report, indent=2, ensure_ascii=False) + "\n")
+        failures = ev.failed_thresholds(report, thresholds)
+        for failure in failures:
+            _error(f"Below the minimum: {failure}")
+    except Exception as e:
+        _error(f"Error: {e}")
+        sys.exit(1)
+    if failures:
+        sys.exit(1)
+
+
 @main.command(cls=_ColorCommand)
 @click.option("--config", "config_path", default=None,
               help="Config class as module:Class, or path to a Python file defining Config")

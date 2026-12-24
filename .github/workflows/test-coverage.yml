@@ -31,3 +31,12 @@ jobs:
 
     - name: Run tests with coverage check
       run: ./pytest.sh --check-coverage --cov-report=term-missing
+
+    - name: Cache the model of the retrieval gate
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/huggingface
+        key: eval-gate-${{ hashFiles('scripts/eval-gate.sh') }}
+
+    - name: Check the retrieval quality
+      run: scripts/eval-gate.sh

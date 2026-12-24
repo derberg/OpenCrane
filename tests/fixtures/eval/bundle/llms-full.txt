@@ -1,0 +1,272 @@
+# Signing keys
+
+LanternMQ signs every session token with a private key. Clients check the signature with the matching public key.
+
+## Rotate the signing keys
+
+Create the new key pair first, and keep the old public key published until every token it signed has expired:
+
+1. Run `lantern keys create --use signing` to add a second key pair.
+2. Wait until all brokers list the new key in their key set.
+3. Run `lantern keys activate` to sign new tokens with the new key.
+4. Remove the old key after the token lifetime has passed.
+
+## Key storage
+
+The brokers read private keys from the `lantern-signing` secret. They never write a private key to the log or to a topic.
+
+
+<!-- opencrane:page -->
+
+# API keys
+
+An API key identifies an application that calls the management API. It does not grant access to messages.
+
+## Create an API key
+
+Run `lantern apikey create --name billing`. The command prints the key once, and the broker stores only its hash.
+
+## Revoke an API key
+
+Run `lantern apikey revoke billing`. Requests that use the key fail within ten seconds, because every broker caches keys for that long.
+
+
+<!-- opencrane:page -->
+
+# TLS certificates
+
+Brokers encrypt client traffic with a certificate from a secret or from cert-manager.
+
+## Renew a certificate
+
+Replace the contents of the `lantern-tls` secret. The brokers load the new certificate without a restart, and open connections keep the old one until they reconnect.
+
+## Mutual TLS
+
+Set `tls.clientAuth` to `require` to accept only clients that present a certificate from the configured authority.
+
+
+<!-- opencrane:page -->
+
+# Rate limits
+
+A rate limit caps how many messages one client may publish each second.
+
+## Set a publish limit
+
+Set `limits.publishRate` on the topic. A client that goes over the limit gets the error `LMQ-429` and must wait before it publishes again.
+
+## Bursts
+
+A client can save up to five seconds of unused rate and spend it in one burst. Set `limits.burst` to change the length.
+
+
+<!-- opencrane:page -->
+
+# Connection limits
+
+A connection limit caps how many clients stay connected to one broker at the same time.
+
+## Raise the limit
+
+Set `broker.maxConnections` in the cluster settings and restart the brokers one at a time. Each connection needs about 40 KB of memory.
+
+## Idle clients
+
+The broker closes a connection that sends no heartbeat for 60 seconds. Set `broker.idleTimeout` to wait longer.
+
+
+<!-- opencrane:page -->
+
+# Backups
+
+A backup holds the messages, the topic settings and the consumer offsets of a cluster.
+
+## Schedule a backup
+
+Set `backup.schedule` to a cron expression. The controller then uploads a snapshot to the object storage bucket in `backup.bucket`.
+
+## What a backup leaves out
+
+Private keys and API key hashes are not part of a backup. Copy the `lantern-signing` secret yourself.
+
+
+<!-- opencrane:page -->
+
+# Restore a cluster
+
+Restoring replaces every topic of the target cluster with the topics from a snapshot.
+
+## Before you restore
+
+Stop all publishers. Messages that arrive during the restore are lost.
+
+## Run the restore
+
+Run `lantern restore --from <snapshot>`. The brokers stay in read-only mode until the last partition is copied.
+
+
+<!-- opencrane:page -->
+
+# Upgrade a cluster
+
+Upgrade one minor version at a time. A broker refuses to join a cluster that is two minor versions behind.
+
+## Rolling upgrade
+
+The controller drains one broker, replaces it and waits until its partitions are in sync before it continues with the next one.
+
+## Roll back
+
+You can return to the previous minor version until you run `lantern upgrade finalize`. After that the storage format changes and a rollback needs a backup.
+
+
+<!-- opencrane:page -->
+
+# Release notes
+
+The changes in each version of LanternMQ.
+
+## Version 3.2
+
+Signing keys can now be rotated without a restart. Backups can go to any object storage that speaks the S3 protocol.
+
+## Version 3.1
+
+Rate limits now apply for each topic. The metric `lantern_publish_total` has a new `topic` label.
+
+## Version 3.0
+
+The storage format changed. Upgrade from 2.9 only. Consumer groups replace the older shared subscriptions.
+
+
+<!-- opencrane:page -->
+
+# Message retention
+
+Retention decides how long a topic keeps a message after it was published.
+
+## Retention by time
+
+Set `retention.hours` on the topic. The broker deletes whole segments, so a message can stay a little longer than the limit.
+
+## Retention by size
+
+Set `retention.bytes` to cap the disk space of one partition. The oldest segment goes first.
+
+
+<!-- opencrane:page -->
+
+# Dead letter topics
+
+A dead letter topic collects the messages that a consumer could not process.
+
+## Send failed messages to a dead letter topic
+
+Set `deadLetter.topic` and `deadLetter.maxAttempts` on the consumer group. After the last failed attempt, the broker moves the message.
+
+## Process the messages again
+
+Run `lantern deadletter replay <group>` to publish the collected messages to their original topic.
+
+
+<!-- opencrane:page -->
+
+# Consumer groups
+
+The members of a consumer group share the partitions of a topic, so each message goes to one member.
+
+## Rebalancing
+
+When a member joins or leaves, the coordinator assigns the partitions again. Consumption pauses for the affected partitions only.
+
+## Reset the offset
+
+Stop the group and run `lantern group reset <group> --to earliest` to read the topic again from the start.
+
+
+<!-- opencrane:page -->
+
+# Metrics
+
+Every broker serves Prometheus metrics on port 9404.
+
+## Broker metrics
+
+The following table lists the metrics of a broker:
+
+| Metric | Type | Meaning |
+|---|---|---|
+| `lantern_publish_total` | counter | Messages that clients published |
+| `lantern_consumer_lag` | gauge | Messages that a consumer group has not read yet |
+| `lantern_disk_free_bytes` | gauge | Free space on the storage volume |
+| `lantern_replica_out_of_sync` | gauge | Partitions with a replica that is behind |
+
+
+<!-- opencrane:page -->
+
+# Alerts
+
+The chart installs a set of Prometheus alert rules.
+
+## Default alerts
+
+The following alerts are on by default:
+
+- `LanternDiskAlmostFull` fires when a storage volume has less than ten percent of its space left.
+- `LanternConsumerStuck` fires when the lag of a group grows for fifteen minutes.
+- `LanternReplicaBehind` fires when a partition has no second copy in sync.
+
+## Silence an alert
+
+Add the alert name to `alerts.disabled` in the chart values.
+
+
+<!-- opencrane:page -->
+
+# Topic resource
+
+The `Topic` custom resource creates and configures a topic.
+
+## Example
+
+The following resource creates a topic with twelve partitions:
+
+```yaml
+apiVersion: lantern.example.com/v1
+kind: Topic
+metadata:
+  name: orders
+spec:
+  partitions: 12
+  replicas: 3
+  cleanupPolicy: compact
+```
+
+## Fields
+
+The following table lists the fields of the specification:
+
+| Field | Default | Description |
+|---|---|---|
+| `partitions` | 6 | Number of partitions. You can raise it later, but never lower it. |
+| `replicas` | 3 | Copies of each partition on different brokers |
+| `cleanupPolicy` | delete | `delete` drops old segments, `compact` keeps the last message of each key |
+
+
+<!-- opencrane:page -->
+
+# Error codes
+
+The broker returns one of the following codes when a request fails.
+
+## Codes
+
+The following table lists the codes:
+
+| Code | Cause |
+|---|---|
+| `LMQ-401` | The session token is missing or its signature is not valid |
+| `LMQ-413` | The message is larger than `limits.messageBytes` |
+| `LMQ-429` | The client publishes faster than its limit allows |
+| `LMQ-503` | The partition has no leader |

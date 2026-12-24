@@ -1694,6 +1694,7 @@ async def _search_documentation_impl(
             metadata_contains=metadata_contains,
             reranker=reranker,
             use_cutoff=rerank,
+            raise_on_error=raise_on_error,
         ))
 
     except Exception as e:

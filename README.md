@@ -376,9 +376,9 @@ The command accepts the following flags:
 | Flag | Description |
 |---|---|
 | `--mode {MODE}` | Search mode to measure: `semantic`, `keyword`, or `hybrid`. Repeat the flag for more modes. By default, the command measures all modes. |
-| `--k {NUMBER}` | Number of results to score recall at. Repeat the flag for more values. The default values are 1, 5, and 10. |
+| `--k {NUMBER}` | Number of results to score recall at. Repeat the flag for more values. The default values are 1, 5, and 10, and the maximum is 50. |
 | `--json {PATH}` | Writes the report with the details of each question to a JSON file. With `-`, the command prints the JSON report instead of the text report. |
-| `--baseline {PATH}` | Compares the scores with an earlier `--json` report for the same questions. |
+| `--baseline {PATH}` | Compares the scores with an earlier `--json` report. Both runs need the same questions and the same largest `--k` value. |
 | `--min {RUN}.{METRIC}={VALUE}` | Exits with an error when the score is lower than the value, for example `--min hybrid.recall@5=0.8`. Repeat the flag for more scores. The metric is `recall@{NUMBER}` or `mrr`. For a run with the reranker, add `+rerank` to the mode, for example `hybrid+rerank.mrr=0.7`. |
 
 When a [reranker](docs/architecture.md#search-modes) is configured, the command measures each mode without the reranker and then with it. The report contains the following values:
@@ -390,6 +390,8 @@ When a [reranker](docs/architecture.md#search-modes) is configured, the command 
 - Questions with an expected label that the search did not find
 - Top scores of the questions with and without an answer, when the file has a question without an answer
 
+MRR and latency come from the search with the largest `--k` value. The text report leaves out the top scores of hybrid search without a reranker, because they are relative to the other results of the same query.
+
 To compare two embedding models, build one index for each model and measure each index in its own run. The following commands compare two indexes that you built from the same chunks:
 
 ```bash
@@ -397,7 +399,7 @@ MILVUS_DB_PATH={FIRST_DB_PATH} opencrane eval {QUESTIONS_FILE} --json first.json
 MILVUS_DB_PATH={SECOND_DB_PATH} opencrane eval {QUESTIONS_FILE} --baseline first.json
 ```
 
-The second command prints each value as `{FIRST} -> {SECOND}` and lists the settings that differ. A Milvus or reranker error stops the command, so an error never counts as a missed question.
+The second command prints each value as `{FIRST} -> {SECOND}` and lists the search and embedding settings that differ. It does not compare how the documentation was chunked. A Milvus or reranker error stops the command, so an error never counts as a missed question.
 
 #### Start the MCP server with `opencrane serve`
 

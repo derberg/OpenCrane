@@ -4,6 +4,7 @@ import json
 import logging
 import sys
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 from click.testing import CliRunner
@@ -141,8 +142,10 @@ def index(tmp_path, monkeypatch):
     monkeypatch.setenv("MILVUS_DB_PATH", str(tmp_path / "milvus.db"))
     monkeypatch.setenv("AI_DOCS_CHUNKS_FILE", str(tmp_path / "chunks.json"))
     monkeypatch.setattr(server, "get_reranker", lambda: None)
-    monkeypatch.setattr(server, "get_embedding_settings",
-                        lambda: SimpleNamespace(model="org/model", query_prompt="query: "))
+    milvus = MagicMock()
+    monkeypatch.setattr(server, "get_milvus_service", lambda: milvus)
+    monkeypatch.setattr(server, "get_embedding_settings", lambda: SimpleNamespace(
+        model="org/model", document_prompt="doc: ", query_prompt="query: "))
     answers = {
         "first": [_slot("a", distance=0.9), _slot("b"), _slot("c")],
         "third": [_slot("a", distance=0.7), _slot("b"), _slot("c")],
@@ -156,7 +159,7 @@ def index(tmp_path, monkeypatch):
         return answers[query][:kwargs["limit"]]
 
     monkeypatch.setattr(server, "rank_chunks", rank_chunks)
-    return SimpleNamespace(path=tmp_path, calls=calls)
+    return SimpleNamespace(path=tmp_path, calls=calls, milvus=milvus, answers=answers)
 
 
 QUESTIONS = _questions(("first", ["a"]), ("third", ["c", "zzz"]), ("none", []), ("empty", ["a"]))
@@ -177,9 +180,48 @@ def test_scores_of_one_run(index):
 
 def test_each_k_is_its_own_search_and_errors_are_not_hidden(index):
     ev.evaluate(_questions(("first", ["a"])), [1, 3], ["hybrid"])
-    # The first call only warms up the models.
-    assert [kwargs["limit"] for _, kwargs in index.calls] == [3, 1, 3]
-    assert all(kwargs["raise_on_error"] and kwargs["search_mode"] == "hybrid" for _, kwargs in index.calls)
+    # The first call checks that the index has chunks, the second warms up the models.
+    assert [kwargs["limit"] for _, kwargs in index.calls] == [1, 3, 1, 3]
+    assert [kwargs["search_mode"] for _, kwargs in index.calls] == ["semantic"] + ["hybrid"] * 3
+    assert all(kwargs["raise_on_error"] for _, kwargs in index.calls)
+
+
+def test_an_empty_index_is_an_error_and_not_a_miss(index):
+    with pytest.raises(ev.EvalError, match="holds no chunks"):
+        ev.evaluate(_questions(("empty", ["a"])), [1], ["hybrid"])
+
+
+def test_an_unreadable_index_stops_the_run(index):
+    index.milvus.embedding_metadata.side_effect = RuntimeError("milvus down")
+    with pytest.raises(RuntimeError, match="milvus down"):
+        ev.evaluate(QUESTIONS, [1], ["semantic"])
+
+
+def test_a_reranked_result_without_a_score_counts_as_zero(index):
+    index.answers["first"] = [{"chunk_id": "a", "metadata_json": "{}"}]
+    run = ev.evaluate(QUESTIONS[:1], [1], ["keyword"])["runs"]["keyword"]
+    assert run["questions"][0]["top_score"] == 0.0
+
+
+@pytest.mark.parametrize("name, value", [
+    ("HYBRID_ALPHA", "0.1"), ("HYBRID_FUSION", "rrf"), ("HYBRID_RRF_K", "5"), ("HYBRID_CANDIDATE_POOL", "40"),
+    ("BM25_TOKENIZER", "identifier"), ("EMBEDDING_DTYPE", "bfloat16"), ("EMBEDDING_DEVICE", "mps"),
+    ("EMBEDDING_MAX_SEQ_LENGTH", "128"),
+])
+def test_every_search_setting_shows_up_as_changed(index, monkeypatch, name, value):
+    monkeypatch.delenv(name, raising=False)
+    before = ev.evaluate(QUESTIONS[:1], [1], ["semantic"])
+    monkeypatch.setenv(name, value)
+    text = ev.format_report(ev.evaluate(QUESTIONS[:1], [1], ["semantic"]), before)
+    assert f"Changed settings:\n  {name.lower()}: " in text
+
+
+def test_a_changed_document_prompt_shows_up(index, monkeypatch):
+    before = ev.evaluate(QUESTIONS[:1], [1], ["semantic"])
+    monkeypatch.setattr(server, "get_embedding_settings", lambda: SimpleNamespace(
+        model="org/model", document_prompt="", query_prompt="query: "))
+    assert "embedding_document_prompt: 'doc: ' -> ''" in ev.format_report(
+        ev.evaluate(QUESTIONS[:1], [1], ["semantic"]), before)
 
 
 def test_reranked_runs_come_after_every_plain_run(index, monkeypatch):
@@ -190,7 +232,7 @@ def test_reranked_runs_come_after_every_plain_run(index, monkeypatch):
     messages = []
     report = ev.evaluate(QUESTIONS[:1], [1], ["semantic", "keyword"], messages.append)
     assert list(report["runs"]) == ["semantic", "keyword", "semantic+rerank", "keyword+rerank"]
-    assert [kwargs["reranker"] for _, kwargs in index.calls] == [None] * 4 + [reranker] * 4
+    assert [kwargs["reranker"] for _, kwargs in index.calls[1:]] == [None] * 4 + [reranker] * 4
     assert report["peak_rss_mb"] == {"search": 100.0, "rerank": 300.0}
     assert report["settings"]["reranker"] == "org/reranker"
     assert messages[-1] == "Evaluating keyword+rerank..."
@@ -244,7 +286,15 @@ def test_a_baseline_that_cannot_be_compared(tmp_path, content, message):
     path = tmp_path / "b.json"
     path.write_text(content)
     with pytest.raises(ev.EvalError, match=message):
-        ev.load_baseline(path, QUESTIONS)
+        ev.load_baseline(path, QUESTIONS, [1])
+
+
+def test_a_baseline_needs_the_same_largest_k(index):
+    path = index.path / "b.json"
+    path.write_text(json.dumps(ev.evaluate(QUESTIONS, [1, 3], ["keyword"])))
+    assert ev.load_baseline(path, QUESTIONS, [2, 3])["ks"] == [1, 3]
+    with pytest.raises(ev.EvalError, match="k up to 3, and this run goes up to 5"):
+        ev.load_baseline(path, QUESTIONS, [1, 5])
 
 
 def test_parse_threshold():
@@ -252,7 +302,8 @@ def test_parse_threshold():
     assert ev.parse_threshold("semantic+rerank.mrr=1") == ("semantic+rerank", "mrr", 1.0)
 
 
-@pytest.mark.parametrize("text", ["hybrid.recall=0.8", "recall@5=0.8", "hybrid.p95=0.8", "hybrid.mrr=80", "hybrid.mrr"])
+@pytest.mark.parametrize("text", ["hybrid.recall=0.8", "recall@5=0.8", "hybrid.p95=0.8", "hybrid.mrr=80", "hybrid.mrr",
+                                  "hybrid.recall@05=0.5"])
 def test_invalid_thresholds(text):
     with pytest.raises(ev.EvalError, match="Invalid threshold"):
         ev.parse_threshold(text)
@@ -310,18 +361,18 @@ def test_text_report_without_misses_or_unanswerable_questions(index):
 
 def test_text_report_when_no_result_has_a_score(index):
     text = ev.format_report(ev.evaluate(_questions(("empty", [])), [1], ["keyword"]))
-    assert text.endswith("Top scores:")
+    assert "Top scores" not in text
     assert text.splitlines()[1].split()[:3] == ["keyword", "-", "-"]
 
 
 def test_side_by_side_report(index):
-    baseline = ev.evaluate(QUESTIONS, [1], ["keyword"])
+    baseline = ev.evaluate(QUESTIONS, [3], ["keyword"])
     baseline["runs"]["keyword"]["mrr"] = 0.123
     baseline["settings"]["bm25_tokenizer"] = "identifier"
     baseline["peak_rss_mb"] = {"search": None}
     text = ev.format_report(ev.evaluate(QUESTIONS, [1, 3], ["keyword", "semantic"]), baseline)
     keyword, semantic = text.splitlines()[1:3]
-    assert "0.123 -> 0.444" in keyword and "- -> 0.500" in keyword
+    assert "0.123 -> 0.444" in keyword and "- -> 0.333" in keyword
     assert "- -> 0.333" in semantic
     assert "  bm25_tokenizer: 'identifier' -> 'simple'" in text
     assert "Peak RSS: - -> " in text
@@ -376,6 +427,13 @@ def test_command_writes_json_and_compares_with_it(run_eval, index):
 def test_command_prints_only_json_to_stdout(run_eval):
     result = run_eval("--mode", "keyword", "--json", "-")
     assert json.loads(result.stdout)["question_count"] == 2
+
+
+def test_command_rejects_a_baseline_without_a_text_report(run_eval, index):
+    report = index.path / "report.json"
+    report.write_text("{}")
+    result = run_eval("--json", "-", "--baseline", str(report))
+    assert result.exit_code == 1 and "Write the JSON to a file" in result.stderr
 
 
 def test_command_fails_below_a_minimum(run_eval):

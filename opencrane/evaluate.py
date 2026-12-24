@@ -27,7 +27,7 @@ RERANK_SUFFIX = "+rerank"
 # numbers that were computed differently.
 REPORT_VERSION = 1
 
-_THRESHOLD_RE = re.compile(r"^(?P<run>[a-z+]+)\.(?P<metric>recall@\d+|mrr)=(?P<value>\d*\.?\d+)$")
+_THRESHOLD_RE = re.compile(r"^(?P<run>[a-z+]+)\.(?P<metric>recall@[1-9]\d*|mrr)=(?P<value>\d*\.?\d+)$")
 
 
 class EvalError(Exception):
@@ -179,7 +179,7 @@ async def _evaluate_run(questions: list[Question], ks: list[int], mode: str, rer
         detail = {
             "query": question.query,
             "expected": question.expected,
-            "top_score": float(slots[0]["distance"]) if slots else None,
+            "top_score": float(slots[0].get("distance", 0)) if slots else None,
         }
         if question.expected:
             detail["recall"] = {str(k): recall(slots_by_k[k], question.expected) for k in ks}
@@ -212,13 +212,22 @@ def _settings(modes: list[str], reranker) -> dict:
     settings = {
         "hybrid_alpha": config.hybrid_alpha,
         "hybrid_fusion": config.hybrid_fusion,
+        "hybrid_rrf_k": config.hybrid_rrf_k,
         "hybrid_candidate_pool": config.hybrid_candidate_pool,
         "bm25_tokenizer": config.bm25_tokenizer,
     }
     if set(modes) != {"keyword"}:
+        # get_embedding_settings falls back to defaults when it cannot read the
+        # index. Reading it here first raises that error, so the report never
+        # names a model that the searches did not use.
+        server.get_milvus_service().embedding_metadata(raise_on_error=True)
         embedding = server.get_embedding_settings()
         settings["embedding_model"] = embedding.model
+        settings["embedding_document_prompt"] = embedding.document_prompt
         settings["embedding_query_prompt"] = embedding.query_prompt
+        settings["embedding_dtype"] = config.embedding_dtype
+        settings["embedding_device"] = config.embedding_device
+        settings["embedding_max_seq_length"] = config.embedding_max_seq_length
     if reranker is not None:
         settings["reranker"] = (
             getattr(reranker, "model_name", None)
@@ -259,12 +268,21 @@ def evaluate(
         "version": REPORT_VERSION,
         "questions_sha256": questions_fingerprint(questions),
         "question_count": len(questions),
+        "ks": ks,
         "settings": _settings(modes, reranker),
         "runs": {},
         "peak_rss_mb": {},
     }
 
     async def run_all() -> None:
+        if set(modes) != {"keyword"}:
+            # Vector search without filters always finds something in a
+            # populated index, so an empty answer is no measurement of quality.
+            found = await server.rank_chunks(
+                questions[0].query, limit=1, search_mode="semantic", raise_on_error=True
+            )
+            if not found:
+                raise EvalError("The index holds no chunks. Run 'opencrane index' first.")
         # All plain runs come first: the peak never goes down, so the memory
         # before the reranker loads can only be read at this point.
         for candidate in (None, reranker) if reranker is not None else (None,):
@@ -278,8 +296,8 @@ def evaluate(
     return report
 
 
-def load_baseline(path: Path, questions: list[Question]) -> dict:
-    """Read an earlier ``--json`` report and check that it used the same questions."""
+def load_baseline(path: Path, questions: list[Question], ks: list[int]) -> dict:
+    """Read an earlier ``--json`` report and check that its scores can be compared."""
     try:
         baseline = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -290,6 +308,12 @@ def load_baseline(path: Path, questions: list[Question]) -> dict:
         raise EvalError(
             f"The baseline {path} was measured with different questions, so the scores cannot "
             "be compared. Run the baseline again with the current questions file."
+        )
+    # MRR and latency come from the search at the largest k.
+    if max(baseline["ks"]) != max(ks):
+        raise EvalError(
+            f"The baseline {path} was measured with k up to {max(baseline['ks'])}, and this run goes "
+            f"up to {max(ks)}, so MRR and latency cannot be compared. Use the same largest --k."
         )
     return baseline
 
@@ -394,9 +418,9 @@ def format_report(report: dict, baseline: dict | None = None) -> str:
         lines += [f"  {key}: {then.get(key)!r} -> {now.get(key)!r}" for key in changed]
 
     if any(not q["expected"] for run in runs.values() for q in run["questions"]):
-        lines += ["", "Top scores:"]
-        for name, run in runs.items():
-            lines += _score_lines(name, run)
+        scores = [line for name, run in runs.items() for line in _score_lines(name, run)]
+        if scores:
+            lines += ["", "Top scores:"] + scores
 
     for name, run in runs.items():
         missed = [q for q in run["questions"] if q["expected"] and q["recall"][ks[-1]] < 1]

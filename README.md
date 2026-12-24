@@ -389,6 +389,7 @@ When a [reranker](docs/architecture.md#search-modes) is configured, the command 
 - Peak memory of the process
 - Questions with an expected label that the search did not find
 - Top scores of the questions with and without an answer, when the file has a question without an answer
+- Number of questions without results, when `SEMANTIC_MIN_SCORE` is set
 
 MRR and latency come from the search with the largest `--k` value. The text report leaves out the top scores of hybrid search without a reranker, because they are relative to the other results of the same query.
 
@@ -698,6 +699,7 @@ The following table lists the variables:
 | `HYBRID_CANDIDATE_POOL` | `0` | Number of results that the semantic search and the keyword search each return before hybrid search fuses them. `0` means the requested `limit`, or `RERANK_DEPTH` when a reranker is on. A wider pool, for example `50`, can surface chunks that both searches rank just below `limit`. |
 | `HYBRID_FUSION` | `minmax` | How hybrid search merges the results of the two searches. `minmax` blends normalized scores, and `rrf` blends ranks with Reciprocal Rank Fusion. See [Search modes](docs/architecture.md#search-modes). |
 | `HYBRID_RRF_K` | `60` | The RRF smoothing constant `k`. OpenCrane uses it only when `HYBRID_FUSION` is `rrf`. |
+| `SEMANTIC_MIN_SCORE` | none | Lowest cosine similarity, from `-1` to `1`, that the best chunk needs for `semantic` and `hybrid` search to return results. The right value depends on the embedding model. See [Search modes](docs/architecture.md#search-modes). |
 | `BM25_TOKENIZER` | `simple` | Keyword (BM25) tokenizer. `simple` splits text on every character that is not a letter, a digit, or an underscore. `identifier` also keeps dotted and hyphenated identifiers such as `5.4.1` or `GTP-U` as one token. A change needs a server restart, but no new index. See [Search modes](docs/architecture.md#search-modes). |
 | `RERANKER_MODEL` | none | Cross-encoder model that turns on the built-in reranker. See [Search modes](docs/architecture.md#search-modes). |
 | `RERANK_DEPTH` | `50` | Number of candidates the reranker reorders |

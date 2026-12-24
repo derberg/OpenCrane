@@ -214,6 +214,7 @@ def _settings(modes: list[str], reranker) -> dict:
         "hybrid_fusion": config.hybrid_fusion,
         "hybrid_rrf_k": config.hybrid_rrf_k,
         "hybrid_candidate_pool": config.hybrid_candidate_pool,
+        "semantic_min_score": config.semantic_min_score,
         "bm25_tokenizer": config.bm25_tokenizer,
     }
     if set(modes) != {"keyword"}:
@@ -400,6 +401,16 @@ def _score_lines(name: str, run: dict) -> list[str]:
     return [f"  {name}: " + "; ".join(groups)] if groups else []
 
 
+def _rejected_line(name: str, run: dict) -> str:
+    """How many questions got no result at all, which is what a score cutoff changes."""
+    groups = []
+    for title, wanted in (("answerable", True), ("no answer", False)):
+        scores = [q["top_score"] for q in run["questions"] if bool(q["expected"]) is wanted]
+        if scores:
+            groups.append(f"{title} {scores.count(None)} of {len(scores)}")
+    return f"  {name}: " + "; ".join(groups)
+
+
 def format_report(report: dict, baseline: dict | None = None) -> str:
     """The report as text. With a baseline, each cell reads ``before -> now``."""
     runs = report["runs"]
@@ -432,6 +443,10 @@ def format_report(report: dict, baseline: dict | None = None) -> str:
         scores = [line for name, run in runs.items() for line in _score_lines(name, run)]
         if scores:
             lines += ["", "Top scores:"] + scores
+
+    if report["settings"].get("semantic_min_score") is not None:
+        lines += ["", "Questions without results:"]
+        lines += [_rejected_line(name, run) for name, run in runs.items()]
 
     for name, run in runs.items():
         missed = [q for q in run["questions"] if q["expected"] and q["recall"][ks[-1]] < 1]

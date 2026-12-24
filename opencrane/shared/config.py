@@ -46,6 +46,20 @@ def _int_env(name: str, default: int, minimum: int) -> int:
     return value
 
 
+def _score_env(name: str) -> Optional[float]:
+    """Read a cosine similarity from env; unset or empty means None (off)."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a number, got {raw!r}") from None
+    if not -1 <= value <= 1:
+        raise ValueError(f"{name} must be from -1 to 1, got {raw!r}")
+    return value
+
+
 def _dtype_env(name: str) -> str:
     """Read EMBEDDING_DTYPE, rejecting values outside EMBEDDING_DTYPES."""
     value = os.getenv(name, "").strip().lower() or "float32"
@@ -140,6 +154,9 @@ class Config:
     hybrid_fusion: str = field(default_factory=lambda: os.getenv("HYBRID_FUSION", "minmax").strip().lower())
     # RRF smoothing constant k in 1 / (k + rank)
     hybrid_rrf_k: int = field(default_factory=lambda: int(os.getenv("HYBRID_RRF_K", "60")))
+    # Lowest cosine similarity of the best semantic match that still counts as an
+    # answer; None = no cutoff. The right value depends on the embedding model.
+    semantic_min_score: Optional[float] = field(default_factory=lambda: _score_env("SEMANTIC_MIN_SCORE"))
     # BM25 tokenizer: "simple" (split on non-alphanumerics) or "identifier" (keeps 5.4.1 / GTP-U intact)
     bm25_tokenizer: str = field(default_factory=lambda: os.getenv("BM25_TOKENIZER", "simple"))
     # Optional reranking stage: a sentence-transformers CrossEncoder model name

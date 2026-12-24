@@ -224,7 +224,7 @@ class TestAlphaSchema:
              patch.object(mcp_server, "_get_source_topics", return_value=[]), \
              patch.object(mcp_server, "_get_indexed_chunk_types", return_value={"prose"}), \
              patch.object(mcp_server, "_has_yaml_chunks", return_value=False):
-            return mcp_server._build_search_tool().inputSchema["properties"]["alpha"]
+            return mcp_server._build_search_tool().input_schema["properties"]["alpha"]
 
     def test_minmax_schema_advertises_configured_default(self, monkeypatch):
         alpha = self._alpha(monkeypatch, {"HYBRID_ALPHA": "0.7"})

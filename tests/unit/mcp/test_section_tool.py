@@ -305,8 +305,8 @@ async def test_tool_advertised_only_with_navigation_metadata(has_nav):
     assert ("get_section" in stdio) is has_nav
     assert ("get_metadata_schema" in stdio) is has_nav
     if has_nav:
-        assert stdio["get_section"].inputSchema == s.GET_SECTION_TOOL_SCHEMA
-        assert http["get_section"].inputSchema == s.GET_SECTION_TOOL_SCHEMA
+        assert stdio["get_section"].input_schema == s.GET_SECTION_TOOL_SCHEMA
+        assert http["get_section"].input_schema == s.GET_SECTION_TOOL_SCHEMA
         assert http["get_section"].description == s.GET_SECTION_TOOL_DESCRIPTION
 
 

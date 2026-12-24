@@ -167,7 +167,7 @@ def _search_tool(tools):
 
 
 def _advertised(tool) -> tuple[list[str] | None, str]:
-    enum = tool.inputSchema["properties"].get("source_names", {}).get("items", {}).get("enum")
+    enum = tool.input_schema["properties"].get("source_names", {}).get("items", {}).get("enum")
     return enum, tool.description
 
 
@@ -193,7 +193,7 @@ class TestStdioListTools:
         _config(tmp_path, monkeypatch)
         set_allowed_sources(())
         tool = _search_tool(await s.list_tools())
-        assert "source_names" not in tool.inputSchema["properties"]
+        assert "source_names" not in tool.input_schema["properties"]
         assert tool.description == "Search indexed documentation."
 
     @pytest.mark.anyio
@@ -201,7 +201,7 @@ class TestStdioListTools:
         """Schema validation does not tell a denied name from one that does not exist."""
         _config(tmp_path, monkeypatch)
         set_allowed_sources(("alpha",))
-        schema = _search_tool(await s.list_tools()).inputSchema
+        schema = _search_tool(await s.list_tools()).input_schema
 
         def error(name):
             with pytest.raises(jsonschema.ValidationError) as exc:
@@ -263,7 +263,7 @@ class TestHttpListTools:
 
         monkeypatch.setattr(runtime, "resolve_allowed_sources", boom)
         tool = _search_tool(await mcp.list_tools())
-        assert "source_names" not in tool.inputSchema["properties"]
+        assert "source_names" not in tool.input_schema["properties"]
         assert "Topics" not in tool.description
 
     def test_project_middleware_scopes_tools_list_per_request(self, tmp_path, monkeypatch):

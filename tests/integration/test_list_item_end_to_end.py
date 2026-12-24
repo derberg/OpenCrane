@@ -173,4 +173,4 @@ async def test_list_item_tools_are_exposed_when_index_has_list_items(list_item_i
     assert "get_list_members" in names, f"get_list_members missing from exposed tools: {names}"
     # get_metadata_schema gains a chunk_type parameter when list_item is present
     schema_tool = next(t for t in tools if t.name == "get_metadata_schema")
-    assert "chunk_type" in (schema_tool.inputSchema.get("properties") or {})
+    assert "chunk_type" in (schema_tool.input_schema.get("properties") or {})

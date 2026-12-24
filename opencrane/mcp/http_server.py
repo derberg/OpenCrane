@@ -1,12 +1,10 @@
 """
 HTTP MCP Server for OpenCrane.
 
-Uses FastMCP's Streamable HTTP transport in stateless mode, so clients can call
-tools immediately without an initialization handshake. The existing stdio tool
-handlers and hand-built JSON schemas from ``opencrane.mcp.server`` are reused
-verbatim via a thin bridge that registers ``Tool`` objects directly into the
-FastMCP tool manager (preserving ``inputSchema`` and the
-``(arguments: dict) -> list[TextContent]`` handler signature).
+Uses the MCP SDK's Streamable HTTP transport in stateless mode, so clients can
+call tools immediately without an initialization handshake. The tool handlers and
+hand-built JSON schemas from ``opencrane.mcp.server`` are shared with the stdio
+transport.
 
 Authentication is selected from the ``auth`` block in config.yaml: ``none`` leaves
 the app open, ``local`` mounts a self-hosted OAuth authorization server (with a
@@ -22,11 +20,10 @@ from pathlib import Path
 from collections.abc import AsyncIterator
 
 from starlette.responses import JSONResponse, HTMLResponse, RedirectResponse
-from mcp.server.fastmcp import FastMCP
+from starlette.routing import Route
+from mcp.server.auth.provider import ProviderTokenVerifier
 from mcp.server.transport_security import TransportSecuritySettings
-from mcp.server.fastmcp.tools.base import Tool
-from mcp.server.fastmcp.utilities.func_metadata import FuncMetadata, ArgModelBase
-from pydantic import ConfigDict
+from mcp.types import Tool
 
 from opencrane.mcp.services.embedding_settings import EmbeddingSettingsMismatch
 
@@ -74,36 +71,38 @@ async def init_services():
         _services_ready = False
 
 
-class _PassthroughArgModel(ArgModelBase):
-    """Arg model that passes the raw call arguments through as a single ``arguments`` dict.
-
-    OpenCrane's handlers have the signature ``async def h(arguments: dict)``. FastMCP
-    normally derives an arg model from a function signature; here we bypass that so the
-    hand-built JSON schemas advertised via ``Tool.parameters`` are the source of truth
-    and the untouched handlers receive the arguments dict verbatim.
-    """
-    model_config = ConfigDict(extra="allow")
-
-    def model_dump_one_level(self):
-        return {"arguments": dict(self.__pydantic_extra__ or {})}
-
-
-class _CallerScopedFastMCP(FastMCP):
-    """FastMCP that lists ``search_docs`` with only the caller's sources.
+class _McpEndpoint:
+    """One MCP endpoint: its tools, its authentication and its HTTP routes.
 
     Tools are registered once at startup, when no caller is known, so the
     ``search_docs`` topics and ``source_names`` enum are rebuilt on every
     ``tools/list`` request. The project middleware and the auth middleware run
-    before the request reaches FastMCP, so ``resolve_allowed_sources`` sees the
+    before the request reaches the SDK, so ``resolve_allowed_sources`` sees the
     same caller here as in the tool call. The list is the caller's sources
     within the endpoint-wide limit from :func:`_advertised_source_keys`.
     """
 
-    def __init__(self, *args, endpoint_source_keys=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        self._endpoint_source_keys = endpoint_source_keys
+    def __init__(self, path, *, lifespan, endpoint_source_keys=None, auth_kwargs=None):
+        from opencrane.mcp.server import create_mcp_server
 
-    async def list_tools(self):
+        self._path = path
+        self._endpoint_source_keys = endpoint_source_keys
+        self._auth_kwargs = auth_kwargs or {}
+        self._auth_server_provider = self._auth_kwargs.get("auth_server_provider")
+        self._tools: dict = {}
+        self._routes: list[Route] = []
+        self._server = create_mcp_server(
+            self.list_tools, self.call_tool, validate_input=False, lifespan=lifespan
+        )
+
+    def add_tool(self, tool: Tool, handler) -> None:
+        self._tools[tool.name] = (tool, handler)
+
+    def add_route(self, path, handler, methods) -> None:
+        """Serve an HTTP route next to the MCP endpoint, without authentication."""
+        self._routes.append(Route(path, handler, methods=methods))
+
+    async def list_tools(self) -> list[Tool]:
         from opencrane.mcp import server as s
 
         keys = s._caller_source_keys()
@@ -114,28 +113,54 @@ class _CallerScopedFastMCP(FastMCP):
             else:
                 caller = set(keys)
                 keys = [k for k in limit if k in caller]
-        tools = await super().list_tools()
-        return [s._build_search_tool(keys) if t.name == "search_docs" else t for t in tools]
+        return [
+            s._build_search_tool(keys) if name == "search_docs" else tool
+            for name, (tool, _handler) in self._tools.items()
+        ]
+
+    async def call_tool(self, name: str, arguments: dict) -> list:
+        if name not in self._tools:
+            raise ValueError(f"Unknown tool: {name}")
+        return await self._tools[name][1](arguments)
+
+    @property
+    def session_manager(self):
+        """The SDK session manager. It exists after :meth:`streamable_http_app`."""
+        return self._server.session_manager
+
+    def streamable_http_app(self):
+        """Build the Starlette app that serves this endpoint.
+
+        Raises:
+            AuthConfigError: When authentication is configured but nothing
+                verifies tokens. The SDK would serve such an endpoint openly.
+        """
+        from opencrane.mcp.auth.config_model import AuthConfigError
+
+        auth_kwargs = dict(self._auth_kwargs)
+        if self._auth_server_provider is not None:
+            auth_kwargs["token_verifier"] = ProviderTokenVerifier(self._auth_server_provider)
+        if auth_kwargs and auth_kwargs.get("token_verifier") is None:
+            raise AuthConfigError(
+                f"authentication is configured for {self._path}, but no token verifier is "
+                "set, so the endpoint would accept every request"
+            )
+        return self._server.streamable_http_app(
+            streamable_http_path=self._path,
+            stateless_http=True,
+            transport_security=_transport_security(),
+            custom_starlette_routes=self._routes,
+            **auth_kwargs,
+        )
 
 
 def _register(mcp, name, description, input_schema, handler):
-    """Register an existing handler + hand-built schema as a FastMCP tool."""
+    """Register a tool handler with its hand-built schema."""
     from opencrane.mcp import server as s
 
-    async def call(arguments: dict):
-        return s.to_tool_result(await handler(arguments))
-
-    mcp._tool_manager._tools[name] = Tool(
-        fn=call,
-        name=name,
-        title=s.BUILTIN_TOOL_TITLES.get(name),
-        description=description,
-        parameters=input_schema,
-        fn_metadata=FuncMetadata(arg_model=_PassthroughArgModel),
-        is_async=True,
-        context_kwarg=None,
-        annotations=s.BUILTIN_TOOL_ANNOTATIONS if name in s.BUILTIN_TOOL_NAMES else None,
-    )
+    builtin = name in s.BUILTIN_TOOL_NAMES
+    build = s._builtin_tool if builtin else Tool
+    mcp.add_tool(build(name=name, description=description, input_schema=input_schema), handler)
 
 
 async def health_handler(_request):
@@ -164,7 +189,7 @@ def _advertised_source_keys(auth_config):
     ``default_sources`` set lists at most those, so a public endpoint does not
     expose the names of private topics served on another endpoint. For every
     other endpoint this returns ``None`` (no endpoint-wide limit), and
-    :class:`_CallerScopedFastMCP` narrows the list to each caller's own sources
+    :class:`_McpEndpoint` narrows the list to each caller's own sources
     on every ``tools/list`` request.
     """
     if auth_config.type == "none" and auth_config.default_sources:
@@ -185,7 +210,7 @@ def _register_tools(mcp, source_keys=None):
 
     search_tool = s._build_search_tool(source_keys)
     _register(mcp, "search_docs", search_tool.description,
-              search_tool.inputSchema, s.search_docs)
+              search_tool.input_schema, s.search_docs)
     _register(mcp, "health", s.HEALTH_TOOL_DESCRIPTION,
               s.HEALTH_TOOL_SCHEMA, s.health_check)
 
@@ -319,16 +344,15 @@ def _combined_lifespan(mcps):
 def _build_multi_endpoint_app(endpoints):
     """Compose one ASGI app serving each named endpoint at ``/mcp/<name>``.
 
-    Each endpoint gets its own FastMCP instance (its own auth wiring, so a
+    Each endpoint gets its own SDK server (its own auth wiring, so a
     ``type: oauth`` endpoint issues a 401 challenge while a ``type: none`` one
     stays open). Their routes and middleware are merged into a single Starlette
-    app — FastMCP emits absolute route paths (including RFC 9728 well-known
+    app. The SDK emits absolute route paths (including RFC 9728 well-known
     metadata), so merging keeps every path consistent, whereas mounting would
     double the prefix. A combined lifespan runs each endpoint's session manager,
     and ``_EndpointRoutingMiddleware`` tags each request with its endpoint name.
     """
     from starlette.applications import Starlette
-    from starlette.routing import Route
 
     from opencrane.mcp.auth.config_model import AuthConfigError
 
@@ -356,7 +380,7 @@ def _build_multi_endpoint_app(endpoints):
             middleware.extend(sub_app.user_middleware)
         mcps.append(mcp)
 
-    # FastMCP attaches authentication as GLOBAL middleware that Starlette runs on
+    # The SDK attaches authentication as GLOBAL middleware that Starlette runs on
     # every route; it cannot be scoped per-endpoint once routes are merged. With two
     # such endpoints the last-declared verifier would reject the others' valid tokens,
     # and self-hosted modes would also collide on their fixed auth routes. So only one
@@ -384,7 +408,6 @@ def _register_login_route(mcp, provider, method):
     """Mount the ``/login`` GET (form) + POST (credential submit) custom route."""
     from opencrane.mcp.auth.local_provider import render_login_form
 
-    @mcp.custom_route("/login", methods=["GET", "POST"])
     async def _login(request):
         if request.method == "GET":
             request_id = request.query_params.get("request_id", "")
@@ -405,14 +428,15 @@ def _register_login_route(mcp, provider, method):
             )
         return RedirectResponse(redirect_url, status_code=302)
 
+    mcp.add_route("/login", _login, methods=["GET", "POST"])
+
 
 @contextlib.asynccontextmanager
-async def _noop_lifespan(_mcp: FastMCP) -> AsyncIterator[None]:
-    """FastMCP server lifespan that does nothing.
+async def _noop_lifespan(_server) -> AsyncIterator[None]:
+    """SDK server lifespan that does nothing.
 
-    In stateless mode FastMCP runs its server lifespan once per request, not at
-    startup. Services are therefore initialized by the ASGI app's lifespan
-    (:func:`_combined_lifespan`) before the first request instead.
+    The SDK runs it once per endpoint. Services are shared between endpoints, so
+    the ASGI app's lifespan (:func:`_combined_lifespan`) initializes them instead.
     """
     yield
 
@@ -421,7 +445,7 @@ def _transport_security() -> TransportSecuritySettings:
     """Host allow-list for the Streamable HTTP transport.
 
     The MCP SDK auto-enables DNS-rebinding protection with a localhost-only
-    allow-list whenever the FastMCP host is loopback (its default). Behind a real
+    allow-list whenever its host setting is loopback (its default). Behind a real
     hostname or reverse proxy (Docker, Cloud Run, ...) that rejects every request
     with ``421 Invalid Host header``. The HTTP transport exists to be reached
     remotely, so disable the check by default and let operators opt back in with
@@ -439,7 +463,7 @@ def _transport_security() -> TransportSecuritySettings:
 
 
 def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
-    """Construct a FastMCP instance with tools + auth for one endpoint.
+    """Construct the server with tools + auth for one endpoint.
 
     Returns ``(mcp, auth_kwargs)``. ``auth_kwargs`` lets callers tell whether a
     self-hosted auth provider (``/login``) was mounted. ``streamable_http_path``
@@ -447,22 +471,16 @@ def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
     passed through to the OAuth wiring so the resource identifier matches the path.
     """
     from opencrane.mcp.auth.wiring import build_fastmcp_auth
-    from opencrane.mcp.server import SERVER_INSTRUCTIONS
 
     auth_kwargs = build_fastmcp_auth(auth_config, resource_url_suffix=resource_url_suffix)
     logger.info(f"MCP HTTP auth mode ({streamable_http_path}): {auth_config.type}")
 
     source_keys = _advertised_source_keys(auth_config)
-    mcp = _CallerScopedFastMCP(
-        "opencrane",
-        instructions=SERVER_INSTRUCTIONS,
-        endpoint_source_keys=source_keys,
-        stateless_http=True,
-        json_response=False,
+    mcp = _McpEndpoint(
+        streamable_http_path,
         lifespan=life,
-        streamable_http_path=streamable_http_path,
-        transport_security=_transport_security(),
-        **auth_kwargs,
+        endpoint_source_keys=source_keys,
+        auth_kwargs=auth_kwargs,
     )
     _register_tools(mcp, source_keys=source_keys)
 
@@ -474,10 +492,10 @@ def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
     return mcp, auth_kwargs
 
 
-def build_app() -> FastMCP:
-    """Build a FastMCP app with the OpenCrane tools registered and a /health route.
+def build_app() -> _McpEndpoint:
+    """Build the MCP endpoint with the OpenCrane tools registered and a /health route.
 
-    The auth mode is read from config.yaml and merged into the FastMCP constructor.
+    The auth mode is read from config.yaml and passed to the SDK's HTTP app.
     In ``local`` mode a self-hosted OAuth authorization server plus a ``/login`` form
     are mounted and the MCP endpoint is wrapped in a 401 challenge.
 
@@ -489,7 +507,7 @@ def build_app() -> FastMCP:
     mcp, _ = _build_mcp(auth_config, "/mcp", _noop_lifespan)
 
     # Open, unauthenticated readiness probe — uses the honest compute_health check.
-    mcp.custom_route("/health", methods=["GET"])(health_handler)
+    mcp.add_route("/health", health_handler, methods=["GET"])
 
     return mcp
 
@@ -500,7 +518,7 @@ _PROTECTED_RESOURCE_PREFIX = "/.well-known/oauth-protected-resource"
 def _advertise_scopes(routes, scopes) -> None:
     """Publish ``scopes_supported`` in the protected-resource metadata, in place.
 
-    FastMCP builds that metadata from ``AuthSettings.required_scopes``, which it
+    The SDK builds that metadata from ``AuthSettings.required_scopes``, which it
     also hands to ``RequireAuthMiddleware`` as the scopes every request must
     carry. Advertising through that field would therefore reject every token
     lacking the scope, so this rewrites the metadata response instead and leaves
@@ -529,7 +547,7 @@ class _ScopesSupported:
     """ASGI wrapper adding ``scopes_supported`` to a JSON metadata response.
 
     The route it wraps is an ASGI app rather than a request handler, because
-    FastMCP wraps the metadata endpoint in CORS middleware. So this buffers the
+    the SDK wraps the metadata endpoint in CORS middleware. So this buffers the
     response, rewrites the JSON body, and corrects ``content-length``. Anything
     that is not a JSON body — a CORS preflight, an error page — passes through.
     """

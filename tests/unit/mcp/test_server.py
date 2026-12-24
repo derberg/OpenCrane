@@ -36,7 +36,7 @@ class TestMCPServer:
         assert "my project" in tools[0].description
 
         # Verify chunk_types enum only includes indexed types
-        enum = tools[0].inputSchema["properties"]["chunk_types"]["items"]["enum"]
+        enum = tools[0].input_schema["properties"]["chunk_types"]["items"]["enum"]
         assert "crd_definition" in enum
         assert "prose" in enum
         assert "openapi_spec" not in enum
@@ -63,7 +63,7 @@ class TestMCPServer:
     def test_search_tool_advertises_source_names_filter(self, *_mocks):
         """search_docs tool exposes a source_names filter when sources are configured."""
         tool = _build_search_tool()
-        props = tool.inputSchema["properties"]
+        props = tool.input_schema["properties"]
         assert "source_names" in props
         assert props["source_names"]["items"]["enum"] == ["Org/repo-a", "Org/repo-b"]
 
@@ -73,7 +73,7 @@ class TestMCPServer:
     @patch('opencrane.mcp.server._has_yaml_chunks', return_value=False)
     def test_search_tool_omits_source_names_when_no_sources(self, *_mocks):
         tool = _build_search_tool()
-        assert "source_names" not in tool.inputSchema["properties"]
+        assert "source_names" not in tool.input_schema["properties"]
 
     @patch('opencrane.mcp.server._get_source_keys', return_value=["cgw", "tsr-engine", "telna"])
     @patch('opencrane.mcp.server._get_source_topics', return_value=["cgw", "tsr engine", "telna"])
@@ -86,7 +86,7 @@ class TestMCPServer:
         # Topics derived from the given keys only; the private 'telna' is absent.
         assert "Topics: cgw, tsr engine." in tool.description
         assert "telna" not in tool.description
-        assert tool.inputSchema["properties"]["source_names"]["items"]["enum"] == ["cgw", "tsr-engine"]
+        assert tool.input_schema["properties"]["source_names"]["items"]["enum"] == ["cgw", "tsr-engine"]
 
     @patch('opencrane.mcp.server._get_indexed_chunk_types', return_value={"prose"})
     @patch('opencrane.mcp.server._has_yaml_chunks', return_value=False)
@@ -94,7 +94,7 @@ class TestMCPServer:
         """An explicit empty list advertises no sources and no source_names filter."""
         tool = _build_search_tool(source_keys=[])
         assert "Topics:" not in tool.description
-        assert "source_names" not in tool.inputSchema["properties"]
+        assert "source_names" not in tool.input_schema["properties"]
 
     @patch('opencrane.mcp.server.EmbeddingService')
     def test_get_embeddings_service_lazy_init(self, mock_embedding_service):

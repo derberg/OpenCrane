@@ -211,7 +211,7 @@ The `opencrane/rag/` package implements the retrieval-augmented generation (RAG)
 
 ### MCP server
 
-The MCP server is in `opencrane/mcp/`. The vector database serves `search_docs` in `semantic` mode and the lookup tools. Keyword and hybrid search also use a BM25 index, which the server builds in memory from `chunks.json` on the first keyword or hybrid query. The server rebuilds the BM25 index only when the modification time or size of `chunks.json` changes.
+The MCP server is in `opencrane/mcp/`. It supports the 2026-07-28 version of the MCP specification. Clients that use an older version can still connect. The vector database serves `search_docs` in `semantic` mode and the lookup tools. Keyword and hybrid search also use a BM25 index, which the server builds in memory from `chunks.json` on the first keyword or hybrid query. The server rebuilds the BM25 index only when the modification time or size of `chunks.json` changes.
 
 The following table lists the backing services in `opencrane/mcp/services/`:
 

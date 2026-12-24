@@ -165,6 +165,30 @@ Each result contains the following fields:
 
 List items of one list, and table rows of one table, appear as one result. A grouped result shows the same `Source` and `Source Name` fields as other results, followed by the location, the list or table ID, and the matched items.
 
+#### Structured results
+
+Next to the text, `search_docs` returns the same results as JSON in the `structuredContent` field of the MCP result. A program can read this field instead of parsing the text. The tool describes the format in its `outputSchema`.
+
+The JSON object has a `results` array. The following table lists the fields of each result:
+
+| Field | Always present | Description |
+|---|---|---|
+| `url` | Yes | The same value as `Source:` in the text: the page URL. For a chunk without a page URL, the first URL in its content, or the source file. |
+| `chunk_id` | Yes | The ID that the other tools take. For a grouped result, the ID of the first matched item. |
+| `chunk_type` | Yes | The chunk type |
+| `score` | Yes | The score that orders the results |
+| `content` | Yes | The chunk text, cut at 1,000 characters. For a grouped result, all matched items. |
+| `truncated` | Yes | `true` when `content` is cut |
+| `source` | No | The configured source |
+| `anchor` | No | The section anchor. The link to the section is `url#anchor`. |
+| `title` | No | The page title |
+| `heading_path` | No | The headings above the chunk, joined by ` > ` |
+| `parent_chunk_id` | No | The ID of the parent section |
+| `list_id` | No | The list ID, for `get_list_members` |
+| `table_id` | No | The table ID, for `get_table_members` |
+
+When the text contains the [access note](auth.md#keep-source-names-private), the object also has it in a `notice` string. A search that fails returns an MCP tool error without `structuredContent`.
+
 ### `get_yaml_definition`
 
 The `get_yaml_definition` tool returns a CustomResourceDefinition (CRD), OpenAPI, or JSON Schema chunk as YAML. The tool is available only when the index contains CRD, OpenAPI, or JSON Schema chunks. Comment lines in the output show the following:

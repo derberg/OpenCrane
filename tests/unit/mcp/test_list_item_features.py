@@ -252,7 +252,7 @@ async def test_list_tools_registers_list_tools(topics, types, has_yaml, has_list
     assert "get_list_members" in names
     assert "get_metadata_schema" in names
     # Ensure list_item appears in the chunk_types filter
-    enum = tools[0].inputSchema["properties"]["chunk_types"]["items"]["enum"]
+    enum = tools[0].input_schema["properties"]["chunk_types"]["items"]["enum"]
     assert "list_item" in enum
 
 

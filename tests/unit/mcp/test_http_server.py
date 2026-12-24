@@ -85,14 +85,14 @@ class TestRegisteredTools:
 
     @pytest.mark.anyio
     async def test_search_docs_schema_matches_source_of_truth(self):
-        """search_docs advertises exactly server._build_search_tool().inputSchema."""
+        """search_docs advertises exactly server._build_search_tool().input_schema."""
         with patch.object(s, "_has_yaml_chunks", return_value=False), \
                 patch.object(s, "_has_list_item_chunks", return_value=False), \
                 patch.object(s, "_has_table_row_chunks", return_value=False):
             mcp = build_app()
             tools = await mcp.list_tools()
         search = next(t for t in tools if t.name == "search_docs")
-        assert search.inputSchema == s._build_search_tool().inputSchema
+        assert search.input_schema == s._build_search_tool().input_schema
         assert search.description == s._build_search_tool().description
 
     @pytest.mark.anyio
@@ -109,7 +109,7 @@ class TestRegisteredTools:
         assert "get_yaml_definition" not in names
         assert "get_table_members" not in names
         gm = next(t for t in tools if t.name == "get_list_members")
-        assert gm.inputSchema == s.GET_LIST_MEMBERS_TOOL_SCHEMA
+        assert gm.input_schema == s.GET_LIST_MEMBERS_TOOL_SCHEMA
         assert gm.description == s.GET_LIST_MEMBERS_TOOL_DESCRIPTION
 
     @pytest.mark.anyio
@@ -126,7 +126,7 @@ class TestRegisteredTools:
         assert "get_list_members" not in names
         assert "get_yaml_definition" not in names
         gt = next(t for t in tools if t.name == "get_table_members")
-        assert gt.inputSchema == s.GET_TABLE_MEMBERS_TOOL_SCHEMA
+        assert gt.input_schema == s.GET_TABLE_MEMBERS_TOOL_SCHEMA
         assert gt.description == s.GET_TABLE_MEMBERS_TOOL_DESCRIPTION
 
     @pytest.mark.anyio
@@ -142,10 +142,10 @@ class TestRegisteredTools:
         assert "get_list_members" not in names
         assert "get_table_members" not in names
         gy = next(t for t in tools if t.name == "get_yaml_definition")
-        assert gy.inputSchema == s.GET_YAML_DEFINITION_TOOL_SCHEMA
+        assert gy.input_schema == s.GET_YAML_DEFINITION_TOOL_SCHEMA
         assert gy.description == s.GET_YAML_DEFINITION_TOOL_DESCRIPTION
         gm = next(t for t in tools if t.name == "get_metadata_schema")
-        assert gm.inputSchema == s.GET_METADATA_SCHEMA_TOOL_SCHEMA
+        assert gm.input_schema == s.GET_METADATA_SCHEMA_TOOL_SCHEMA
         assert gm.description == s.GET_METADATA_SCHEMA_TOOL_DESCRIPTION
 
     @pytest.mark.anyio
@@ -246,7 +246,7 @@ class TestPerEndpointToolScoping:
                 "/mcp/public", http_server._noop_lifespan)
             tools = await mcp.list_tools()
         search = next(t for t in tools if t.name == "search_docs")
-        enum = search.inputSchema["properties"]["source_names"]["items"]["enum"]
+        enum = search.input_schema["properties"]["source_names"]["items"]["enum"]
         assert enum == ["public-a", "public-b"]
         assert "private-x" not in enum
         assert "private x" not in search.description

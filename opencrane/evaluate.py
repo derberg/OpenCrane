@@ -239,7 +239,7 @@ def _settings(modes: list[str], reranker) -> dict:
 
 
 def _check_index(modes: list[str]) -> None:
-    """Fail before a search would create an empty Milvus Lite database or miss the chunks file."""
+    """Fail when the index or the chunks file is missing, before a search creates an empty Milvus Lite database."""
     from opencrane.mcp.services.milvus_client import milvus_lite_path
 
     lite_path = milvus_lite_path()
@@ -252,6 +252,15 @@ def _check_index(modes: list[str]) -> None:
         )
     if set(modes) != {"semantic"} and not json.loads(Path(chunks_file).read_text(encoding="utf-8")):
         raise EvalError(f"The chunks file {chunks_file} is empty. Run 'opencrane chunk' first.")
+    if set(modes) != {"keyword"}:
+        from opencrane.mcp import server
+
+        milvus = server.get_milvus_service()
+        if not milvus.client.has_collection(milvus.collection_name):
+            raise EvalError(
+                f"Milvus has no collection {milvus.collection_name!r}. "
+                "Run 'opencrane index' first, or set MILVUS_COLLECTION."
+            )
 
 
 def evaluate(

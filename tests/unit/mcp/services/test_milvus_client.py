@@ -99,6 +99,7 @@ class TestMilvusService:
             index_params=mock_client.prepare_index_params.return_value,
         )
         mock_client.create_index.assert_not_called()
+        mock_client.load_collection.assert_not_called()
 
     @patch('opencrane.mcp.services.milvus_client.MilvusClient')
     def test_load_collection_failure(self, mock_client_class):

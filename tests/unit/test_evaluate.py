@@ -265,6 +265,16 @@ def test_a_missing_index_stops_before_milvus_creates_it(index, monkeypatch):
     assert "embedding_model" not in ev.evaluate(QUESTIONS, [1], ["keyword"])["settings"]
 
 
+def test_a_missing_collection_says_to_run_index(index):
+    index.milvus.client.has_collection.return_value = False
+    index.milvus.collection_name = "my_docs"
+    with pytest.raises(ev.EvalError, match="Milvus has no collection 'my_docs'. Run 'opencrane index' first"):
+        ev.evaluate(QUESTIONS, [1], ["semantic"])
+    assert index.calls == []
+    # Keyword search reads the chunks file only.
+    assert ev.evaluate(QUESTIONS, [1], ["keyword"])["runs"]["keyword"]
+
+
 def test_a_missing_chunks_file_stops_the_run(index, monkeypatch):
     monkeypatch.setenv("AI_DOCS_CHUNKS_FILE", str(index.path / "missing.json"))
     with pytest.raises(ev.EvalError, match="No chunks file at"):

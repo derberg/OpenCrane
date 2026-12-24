@@ -678,7 +678,7 @@ You need the following variables only if you run the `embed` step, directly or t
 You need the following variables when you load data into Milvus or run the MCP server. OpenCrane supports two Milvus modes:
 
 - Lite mode: the default. Milvus Lite stores the data in a local directory at `.opencrane/milvus.db` and needs no server. Milvus Lite 3 cannot open the single file that Milvus Lite 2 wrote. Delete that file and run `opencrane index` again.
-- Server mode: a separate Milvus server. To use it, set `MILVUS_HOST` and `MILVUS_PORT`, and leave `MILVUS_DB_PATH` unset.
+- Server mode: a separate Milvus server. To use it, set `MILVUS_HOST` and `MILVUS_PORT`, and leave `MILVUS_DB_PATH` unset. The maintainers tested OpenCrane 0.38.0 with Milvus 3.0.8 and Milvus 2.6.28.
 
 When you set `MILVUS_DB_PATH`, the variable selects the mode, even if `MILVUS_HOST` is also set. A path selects Lite mode, and an empty string selects server mode.
 

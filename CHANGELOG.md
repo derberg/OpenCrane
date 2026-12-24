@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.41.0](https://github.com/derberg/OpenCrane/compare/v0.40.0...v0.41.0) (2026-12-24)
+
+
+### Features
+
+* add a similarity cutoff to search_docs ([#136](https://github.com/derberg/OpenCrane/issues/136)) ([5a972e1](https://github.com/derberg/OpenCrane/commit/5a972e18c9c224eb2a53157c6539e5a85f8ba87c))
+* serve project skills through the MCP Skills extension ([#135](https://github.com/derberg/OpenCrane/issues/135)) ([5476949](https://github.com/derberg/OpenCrane/commit/54769493d55d8826deca4f3ae8bc46cf93e2474f))
+
+
+### Bug Fixes
+
+* tell eval users to run index when the collection is missing ([#133](https://github.com/derberg/OpenCrane/issues/133)) ([bd61c5a](https://github.com/derberg/OpenCrane/commit/bd61c5afbbd99bf08b3cd8837548052065a78ce6))
+
 ## [0.40.0](https://github.com/derberg/OpenCrane/compare/v0.39.0...v0.40.0) (2026-12-24)
 
 

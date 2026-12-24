@@ -2735,6 +2735,25 @@ async def get_section(arguments: dict) -> list[TextContent]:
         return _failure(f"Failed to fetch section: {str(e)}")
 
 
+def _add_stdio_skills() -> None:
+    """Serve every listed project skill to the local user.
+
+    An unparseable config.yaml leaves the server without skills, because over
+    stdio it does not stop the search either.
+    """
+    from opencrane.mcp.auth.config_model import AuthConfigError
+    from opencrane.mcp.skills import add_skills, load_project_skills
+
+    try:
+        skills = load_project_skills()
+    except AuthConfigError as exc:
+        logger.error(
+            f"Serving no project skills, because config.yaml cannot be parsed: {exc.__cause__}"
+        )
+        return
+    add_skills(app, skills)
+
+
 async def main():
     """Main entry point for the MCP server."""
     global _extra_tools
@@ -2743,6 +2762,7 @@ async def main():
     from opencrane.mcp.auth.runtime import mark_stdio_transport
 
     mark_stdio_transport()
+    _add_stdio_skills()
     try:
         check_embedding_settings()
     except EmbeddingSettingsMismatch as exc:

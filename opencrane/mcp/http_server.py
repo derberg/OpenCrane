@@ -98,6 +98,11 @@ class _McpEndpoint:
     def add_tool(self, tool: Tool, handler) -> None:
         self._tools[tool.name] = (tool, handler)
 
+    def add_skills(self, skills) -> None:
+        from opencrane.mcp.skills import add_skills
+
+        add_skills(self._server, skills)
+
     def add_route(self, path, handler, methods) -> None:
         """Serve an HTTP route next to the MCP endpoint, without authentication."""
         self._routes.append(Route(path, handler, methods=methods))
@@ -471,6 +476,7 @@ def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
     passed through to the OAuth wiring so the resource identifier matches the path.
     """
     from opencrane.mcp.auth.wiring import build_fastmcp_auth
+    from opencrane.mcp.skills import endpoint_skills
 
     auth_kwargs = build_fastmcp_auth(auth_config, resource_url_suffix=resource_url_suffix)
     logger.info(f"MCP HTTP auth mode ({streamable_http_path}): {auth_config.type}")
@@ -483,6 +489,7 @@ def _build_mcp(auth_config, streamable_http_path, life, resource_url_suffix=""):
         auth_kwargs=auth_kwargs,
     )
     _register_tools(mcp, source_keys=source_keys)
+    mcp.add_skills(endpoint_skills(auth_config, streamable_http_path))
 
     if "auth_server_provider" in auth_kwargs:
         _register_login_route(

@@ -47,6 +47,7 @@ This README covers the following topics:
   - [Preprocess Markdown files](#preprocess-markdown-files)
   - [Write a custom YAML tree walker](#write-a-custom-yaml-tree-walker)
   - [Add custom MCP tools](#add-custom-mcp-tools)
+  - [Serve skills to agents](#serve-skills-to-agents)
 - [Authentication and authorization](#authentication-and-authorization)
 - [Development](#development)
 - [Credits](#credits)
@@ -60,6 +61,7 @@ OpenCrane provides the following features:
 - MCP server: the server exposes search tools that any MCP-compatible client can use, for example Claude or Cursor.
 - Extensibility: an `OpenCraneConfig` subclass adds your own code at the [extension points](#extension-points), for example a custom chunking strategy. Built-in [fence types](#built-in-fence-types) insert the content of API and schema files, for example OpenAPI specs, into the documentation bundle.
 - Section anchors: each chunk records a `section_anchor`, so citations link to the exact section of a page (`{source_url}#{section_anchor}`). Section anchors are on by default. Each project can choose the anchor style or override the anchors.
+- Skills: the server can also deliver the [skills of your project](#serve-skills-to-agents) to agents.
 - Command-line interface: every pipeline step is a subcommand. The CLI works in continuous integration and continuous delivery (CI/CD) pipelines and in projects that don't use Python.
 
 ## Quick start
@@ -1063,6 +1065,59 @@ OpenCrane sends the handler's return value to the client as follows:
 - Any other value becomes JSON text.
 
 If the handler raises an exception, the client receives an MCP tool error with the exception message.
+
+### Serve skills to agents
+
+A skill is a folder with instructions that an agent loads when a task needs them, for example how to write a page in your documentation style. OpenCrane serves the skills of your project through the MCP [Skills extension](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2640). Your users then get the skills with the documentation, without a separate plugin. The extension is in beta, and an agent sees the skills only when its client supports the extension.
+
+To serve a skill, follow these steps:
+
+1. Create the `.opencrane/skills/{SKILL_NAME}/SKILL.md` file. The name can have up to 64 lowercase letters, digits, and hyphens. The following example is a complete skill:
+
+    ```markdown
+    ---
+    name: write-docs
+    description: Use when you write or review a page of the product documentation.
+    ---
+
+    Before you write, search the documentation for pages on the same topic.
+    Follow the rules in [style.md](references/style.md).
+    ```
+
+2. List the skill under the `skills` key in `.opencrane/config.yaml`. OpenCrane serves only the listed skills. The following example lists two skills:
+
+    ```yaml
+    skills:
+      write-docs:                # every caller of an endpoint that serves the skill
+      internal-release:
+        sources: [product-a]     # only callers who may read all of these sources
+    ```
+
+3. If the HTTP endpoint accepts anonymous callers, name the skills in its `auth` entry. By default, such an endpoint serves no skills. The following example serves one skill on an open endpoint at `/mcp`:
+
+    ```yaml
+    auth:
+      type: none
+      skills: [write-docs]
+    ```
+
+4. Restart the server. OpenCrane reads the skills only at startup.
+
+The server logs the names of the skills that it serves.
+
+> [!CAUTION]
+> A skill gives instructions to every agent that loads it. Before you serve a skill on an open endpoint, check that the skill holds nothing private and that only trusted people can change it.
+
+A skill can contain only instructions. OpenCrane does not start when a listed skill breaks one of the following rules:
+
+- The frontmatter has only the fields `name`, `description`, `license`, `compatibility`, and `metadata`. Fields that grant tools, such as `allowed-tools`, are not accepted.
+- All files are UTF-8 text with the extension `.md`, `.txt`, `.json`, `.yaml`, `.yml`, or `.csv`.
+- No file is a script or contains a command that runs when the agent loads the skill, such as `` !`command` ``.
+- The folder is not a symbolic link, and contains no symbolic links and no second `SKILL.md` file.
+
+OpenCrane does not serve hidden files, such as `.env`.
+
+The stdio transport serves all listed skills whose `sources` the caller may read. A package that you build with `opencrane pack` does not include skills. For the rules of each endpoint, see [Choose the skills of an endpoint](docs/auth.md#choose-the-skills-of-an-endpoint).
 
 ## Authentication and authorization
 

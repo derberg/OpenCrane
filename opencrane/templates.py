@@ -95,6 +95,12 @@ ignore_patterns:
 # ID. To record no clause IDs, set `none`.
 # section_clause_pattern: none
 
+# Optional: skills that the MCP server delivers to agents. Each name is a folder
+# with a SKILL.md file in .opencrane/skills/. An HTTP endpoint without
+# authentication serves a skill only when its `auth` entry also names it.
+# skills:
+#   my-skill:
+
 # Documentation sources, keyed by source name.
 #
 # GitHub repository example:

@@ -17,6 +17,7 @@ The following table lists the top-level keys of the file:
 | `section_anchor_style` | The slug style of section anchors. See [Choose an anchor style](../README.md#choose-an-anchor-style). |
 | `section_clause_pattern` | The regular expression for clause IDs. See [Section navigation and clause IDs](../README.md#section-navigation-and-clause-ids). |
 | `auth` | Authentication for the HTTP transport. See [Authentication and authorization](auth.md). |
+| `skills` | The skills that the MCP server delivers to agents. See [Serve skills to agents](../README.md#serve-skills-to-agents). |
 
 ## Fields of a source entry
 

@@ -491,10 +491,46 @@ The following rules and limits apply to named endpoints:
   - `oidc`
   - `local`
   - `access_hint`
+  - `skills`
 - Named endpoints do not support `allow_anonymous`. If you set it on a named `oauth` entry, OpenCrane refuses to start. On other types, OpenCrane ignores it. For open access, add a `type: none` endpoint.
 - A deployment can expose at most one authenticated endpoint, together with any number of `type: none` endpoints. An authenticated endpoint is a `local`, `oauth`, or `custom` endpoint. With two authenticated endpoints, OpenCrane refuses to start.
 - Each endpoint lists to each caller only the sources that the caller may read on that endpoint. The list covers the topics and the `source_names` enum of `search_docs`. A `type: none` endpoint with `default_sources` never lists other sources, even when a middleware grants more. See [Keep source names private](#keep-source-names-private).
 - All endpoints share one readiness probe at `/health`.
+
+---
+
+## Choose the skills of an endpoint
+
+A project can [serve skills to agents](../README.md#serve-skills-to-agents). The `skills` key of an `auth:` entry names the skills that the endpoint serves. Every name must also be in the top-level `skills:` block. The following table shows what an endpoint serves:
+
+| Endpoint | Without the `skills` key | With the `skills` key |
+|---|---|---|
+| `local`, `oauth`, or `custom` | All listed skills | Only the named skills |
+| `none`, or `oauth` with `allow_anonymous: true` | No skills, and a `WARNING` in the log | Only the named skills |
+
+The following example serves one skill to anyone and all skills to signed-in callers who may read `product-a`:
+
+```yaml
+# .opencrane/config.yaml
+skills:
+  write-docs:
+  internal-release:
+    sources: [product-a]      # hidden from callers who may not read product-a
+auth:
+  public:
+    type: none
+    default_sources: [handbook]
+    skills: [write-docs]
+  private:
+    type: oauth
+    oidc:
+      issuer: https://idp.example.com
+      audience: https://docs.example.com/mcp/private
+    scope_sources:
+      "docs:internal": [handbook, product-a]
+```
+
+A caller sees a skill with `sources` only when the source policy allows all of these sources. A request for a hidden skill gets the same answer as a request for a skill that does not exist. A skill without `sources` is visible to every caller of the endpoint, so set `sources` on a skill that describes private content.
 
 ---
 
@@ -521,6 +557,7 @@ The following notes summarize the security behavior of the HTTP transport:
 - Every built-in tool that returns chunks applies the source policy. For an ID from a source outside the policy, the tool returns the same answer as for an ID that does not exist.
 - The tool list names only the sources that the caller may read. A source name outside the caller's policy gets the same answer as a name that does not exist. See [Keep source names private](#keep-source-names-private).
 - An open endpoint without `default_sources`, or `allow_anonymous: true` without a source policy, gives anyone every source. OpenCrane starts, and logs a `WARNING` that names the endpoint.
+- An endpoint that accepts anonymous callers serves no skills until its `auth:` entry names them. See [Choose the skills of an endpoint](#choose-the-skills-of-an-endpoint).
 - Misconfigured authentication fails closed. OpenCrane raises an error at startup and refuses to serve in the following cases:
   - A missing `PUBLIC_URL`
   - Unknown source names
@@ -531,6 +568,7 @@ The following notes summarize the security behavior of the HTTP transport:
   - A `custom` endpoint without a `token_verifier` or `auth_provider` hook
   - An extensions file that the `extensions:` key or `--config` names, but that does not exist
   - A `Config` class that fails to load
+  - A skill that is not valid, or that an endpoint names but the `skills:` block does not list
 - The error message names the problem and the setting to change.
 - Without an `auth:` block, or with `type: none`, OpenCrane starts without authentication. OpenCrane also starts without authentication when `.opencrane/config.yaml` does not exist.
 - Without an `extensions:` key or `--config`, OpenCrane does not load your `Config` class and logs no warning. The middleware does not run, and a `custom` endpoint refuses to start.

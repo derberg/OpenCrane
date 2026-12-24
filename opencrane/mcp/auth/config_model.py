@@ -12,7 +12,7 @@ ALLOWED_LOCAL_METHODS = frozenset({"token", "password"})
 # a map of named endpoints. Endpoint names must therefore avoid these words.
 _FLAT_AUTH_KEYS = frozenset(
     {"type", "allow_anonymous", "scope_sources", "default_sources", "oidc", "local",
-     "access_hint"}
+     "access_hint", "skills"}
 )
 
 
@@ -102,6 +102,22 @@ class AuthConfig:
     # Text the tools add after the access note when a source policy may have
     # hidden the answer, for example who grants access. Empty adds nothing.
     access_hint: str = ""
+    # Names of the project skills that the endpoint serves. ``None`` means the
+    # default: all of them, or none when the endpoint accepts anonymous callers.
+    skills: tuple[str, ...] | None = None
+
+
+def _parse_skill_names(raw) -> tuple[str, ...] | None:
+    """Normalize ``skills`` (absent or a list of names) to a tuple.
+
+    Raises:
+        AuthConfigError: If ``raw`` is set and is not a list of strings.
+    """
+    if raw is None:
+        return None
+    if not isinstance(raw, list) or not all(isinstance(name, str) for name in raw):
+        raise AuthConfigError("skills in an auth entry must be a list of skill names")
+    return tuple(raw)
 
 
 def _parse_access_hint(raw) -> str:
@@ -154,7 +170,8 @@ def parse_auth_endpoints(data: dict, known_sources: set[str]) -> dict[str, AuthC
     The ``""`` key denotes the root MCP endpoint (single-endpoint modes).
     Endpoint names must not collide with the reserved single-block keys
     (``type``, ``allow_anonymous``, ``scope_sources``, ``default_sources``,
-    ``oidc``, ``local``, ``access_hint``); such a name makes the block parse as flat instead.
+    ``oidc``, ``local``, ``access_hint``, ``skills``); such a name makes the block
+    parse as flat instead.
 
     Raises:
         AuthConfigError: On any validation failure, including invalid endpoint
@@ -300,4 +317,5 @@ def _parse_auth_entry(auth: dict, known_sources: set[str]) -> AuthConfig:
         local_scopes=local_scopes,
         allow_anonymous=allow_anonymous,
         access_hint=_parse_access_hint(auth.get("access_hint")),
+        skills=_parse_skill_names(auth.get("skills")),
     )

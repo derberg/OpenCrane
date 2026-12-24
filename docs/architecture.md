@@ -134,7 +134,7 @@ When a client connects, the server sends instructions for the model. They tell t
 
 Each built-in tool has a title that a client can show to the user. Each one also has the annotations `readOnlyHint: true` and `openWorldHint: false`. They tell the client that the tool does not change data and works only with the server's own index. OpenCrane adds no title or annotations to custom tools.
 
-For the tool parameters, see [MCP tools](vector-search.md#mcp-tools). To add your own tools, see [Add custom MCP tools](../README.md#add-custom-mcp-tools).
+For the tool parameters, see [MCP tools](vector-search.md#mcp-tools). To add your own tools, see [Add custom MCP tools](../README.md#add-custom-mcp-tools). To deliver instructions to agents, see [Serve skills to agents](../README.md#serve-skills-to-agents).
 
 ### Search modes
 

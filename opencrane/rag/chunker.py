@@ -9,6 +9,7 @@ from opencrane.rag.services.file_processor import FileProcessor
 from opencrane.rag.services.chunk_serializer import ChunkSerializer
 from opencrane.rag.services.source_mapping import SourceMapping
 from opencrane.rag.services.source_resolver import SourceResolver
+from opencrane.rag.services.utils.markdown_structure import FenceTracker
 from opencrane.shared.config import get_config
 
 logger = logging.getLogger(__name__)
@@ -119,12 +120,10 @@ def _content_headings(content: str) -> tuple[bool, list[tuple[int, str]]]:
     headings: list[tuple[int, str]] = []
     opens = False
     seen_text = False
-    in_fence = False
+    fences = FenceTracker()
     for line in content.split("\n"):
         stripped = line.strip()
-        if stripped.startswith("```"):
-            in_fence = not in_fence
-        match = None if in_fence else _NAV_HEADING_RE.match(stripped)
+        match = None if fences.feed(line) is not None else _NAV_HEADING_RE.match(stripped)
         if match:
             if not seen_text:
                 opens = True

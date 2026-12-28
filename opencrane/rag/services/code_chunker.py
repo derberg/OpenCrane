@@ -6,9 +6,13 @@ from typing import List, Dict, Any
 from pathlib import Path
 from opencrane.rag.services.base_strategy import ProcessingStrategy
 from opencrane.rag.services.utils.markdown_structure import (
+    FenceTracker,
     HeadingTracker,
+    fence_roles,
     has_fence_outside_list_items,
     lead_in_line,
+    strip_text,
+    wrap_in_fence,
 )
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
@@ -54,9 +58,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
             
         # Check if text contains fenced code blocks
         # BUT: only process if it's primarily code, not mixed prose/code document
-        text = node.text.strip()
-        if '```' not in text:
-            return False
+        text = strip_text(node.text)
 
         # Code blocks inside list items belong to the list: leave the node to
         # the list strategy, which keeps each code block inside its item.
@@ -64,18 +66,12 @@ class CodeChunkingStrategy(ProcessingStrategy):
             return False
         
         # If there are code fences, check if this is a pure code block or mixed content
-        # A pure code block should start with ``` or have most of its content in fenced blocks
+        # A pure code block should start with a fence or have most of its content in fenced blocks
         lines = text.split('\n')
         total_lines = len([l for l in lines if l.strip()])
         
         # Count lines inside code blocks
-        in_block = False
-        code_lines = 0
-        for line in lines:
-            if line.strip().startswith('```'):
-                in_block = not in_block
-            elif in_block:
-                code_lines += 1
+        code_lines = fence_roles(lines).count('code')
         
         # Only process if >50% of content is code (to avoid claiming mixed documents)
         # Or if the document is small (<50 lines)
@@ -89,7 +85,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
             source_file: Path to source file.
         """
         chunks = []
-        text = node.text.strip()
+        text = strip_text(node.text)
         node_source_url = getattr(node, 'source_url', None)  # Authoritative source from file processor
 
         segments = self._split_segments(text)
@@ -150,40 +146,33 @@ class CodeChunkingStrategy(ProcessingStrategy):
         """
         segments = []
         lines = text.split('\n')
-        in_block = False
+        fences = FenceTracker()
+        role = None
         current_language = 'unknown'
         current = []
 
-        def flush_text():
-            if '\n'.join(current).strip():
-                segments.append(('text', '', '\n'.join(current)))
+        def flush(is_code):
+            content = '\n'.join(current)
+            if is_code and current:
+                segments.append(('code', current_language, content))
+            elif not is_code and content.strip():
+                segments.append(('text', '', content))
 
         for line in lines:
-            if line.strip().startswith('```'):
-                if not in_block:
-                    # Starting a code block
-                    flush_text()
-                    in_block = True
-                    # Extract language if specified
-                    lang_match = re.match(r'^```(\w+)', line.strip())
-                    current_language = lang_match.group(1) if lang_match else 'unknown'
-                    current = []
-                else:
-                    # Ending a code block
-                    in_block = False
-                    if current:
-                        segments.append(('code', current_language, '\n'.join(current)))
-                    current_language = 'unknown'
-                    current = []
-            else:
+            in_code = role in ('open', 'code')
+            role = fences.feed(line)
+            # A block ends at its closing fence, or without one when the list
+            # item that holds it ends.
+            if (in_code and role != 'code') or role == 'open':
+                flush(in_code)
+                current = []
+            if role == 'open':
+                lang_match = re.match(r'\w+', fences.info)
+                current_language = lang_match.group(0) if lang_match else 'unknown'
+            elif role != 'close':
                 current.append(line)
 
-        if in_block:
-            # Handle unclosed code block
-            if current:
-                segments.append(('code', current_language, '\n'.join(current)))
-        else:
-            flush_text()
+        flush(role in ('open', 'code'))
 
         return segments
 
@@ -281,8 +270,8 @@ class CodeChunkingStrategy(ProcessingStrategy):
             # Give the code its context, the way list items and table rows
             # carry theirs: the headings above it and its lead-in sentence.
             header = "\n".join(part for part in (f"# {breadcrumb}" if breadcrumb else "", lead_in or "") if part)
-            fence = "```" + (language if language != "unknown" else "")
-            code = f"{header}\n\n{fence}\n{code}\n```"
+            fenced = wrap_in_fence(code, language if language != "unknown" else "")
+            code = f"{header}\n\n{fenced}"
             if breadcrumb:
                 metadata["breadcrumb_path"] = breadcrumb
             if lead_in:

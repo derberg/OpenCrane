@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from typing import Collection, Iterable, List, Optional
 
-from opencrane.rag.services.utils.markdown_structure import _closes_fence, _fence_run
+from opencrane.rag.services.utils.markdown_structure import FenceTracker
 
 
 @dataclass(frozen=True)
@@ -82,18 +82,12 @@ def find_blocks(
 def _scan(lines: List[str], tags: List[str], begin: int):
     """Scan from ``begin``; return the closed blocks and the start of an unclosed one."""
     spans: List[BlockSpan] = []
-    fence: Optional[str] = None
+    fences = FenceTracker()
     block_tag: Optional[str] = None
     start = depth = 0
     for i in range(begin, len(lines)):
         line = lines[i]
-        if fence is not None:
-            if _closes_fence(line, fence):
-                fence = None
-            continue
-        run = _fence_run(line)
-        if run is not None:
-            fence = run
+        if fences.feed(line) is not None:
             continue
         if block_tag is None:
             block_tag = _opening_tag(line, tags)

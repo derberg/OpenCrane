@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from opencrane.rag.generate_llms_txt import CodeFenceConfig, get_source_url
+from opencrane.rag.services.utils.markdown_structure import wrap_in_fence
 
 
 def inline_file(content: str, file_path: Path, project_dir: Path, project_name: str) -> str:
@@ -34,7 +35,7 @@ def inline_file(content: str, file_path: Path, project_dir: Path, project_name: 
     file_content = target.read_text(encoding="utf-8").rstrip("\n")
 
     header = f"### {source_url}\n\n" if source_url else ""
-    return f"{header}```{output_language}\n{file_content}\n```\n"
+    return f"{header}{wrap_in_fence(file_content, output_language)}\n"
 
 
 __all__ = [

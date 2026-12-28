@@ -24,6 +24,7 @@ import yaml
 
 from opencrane.rag.services.llms_index import PAGE_SEPARATOR, IndexEntry, LlmsIndex, render_llms_txt
 from opencrane.rag.services.source_mapping import SourceMapping
+from opencrane.rag.services.utils.markdown_structure import FenceTracker
 from opencrane.shared.config import get_config
 from opencrane.rag.file_manager import read_fetched_ref
 from opencrane.shared.utils.git import get_repo_subdir, has_changes, ignored_fingerprint, save_fingerprint
@@ -446,12 +447,12 @@ def process_fence_blocks(text: str, file_path: Path, project_dir: Path, project_
         return text
 
     def replace_block(match: re.Match[str]) -> str:
-        fence_type = match.group(1)
-        raw_content = match.group(2).strip()
+        fence_type = match.group(2)
+        raw_content = match.group(3).strip()
         return fence_types[fence_type].handler(raw_content, file_path, project_dir, project_name)
 
     fence_types_pattern = "|".join(re.escape(ft) for ft in fence_types.keys())
-    pattern = rf"```({fence_types_pattern})\s+([^`]+?)```"
+    pattern = rf"(?<!`)(`{{3,}})({fence_types_pattern})\s+([^`]+?)\1`*"
 
     text = re.sub(pattern, replace_block, text, flags=re.MULTILINE)
     return text
@@ -564,12 +565,9 @@ def _synthesize_entries_from_full(source_name: str, full_text: str, docs_url: st
     detect in the same block, so the positional join aligns.
     """
     titles: list[str] = []
-    in_fence = False
+    fences = FenceTracker()
     for line in full_text.split("\n"):
-        if line.strip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
+        if fences.feed(line) is not None:
             continue
         m = re.match(r"^#\s+(.*)$", line)
         if m:

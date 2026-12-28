@@ -5,6 +5,7 @@ import re
 from typing import List
 from pathlib import Path
 from opencrane.rag.services.base_strategy import ProcessingStrategy
+from opencrane.rag.services.utils.markdown_structure import FenceTracker, strip_text
 from opencrane.shared.config import get_config
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
@@ -27,26 +28,6 @@ def _heading_level(stripped: str) -> int:
     return len(stripped) - len(stripped.lstrip('#'))
 
 
-_FENCE_RE = re.compile(r'^\s*(`{3,}|~{3,})')
-
-
-def _fence_state(line: str, fence: str | None) -> str | None:
-    """Return the open fence marker after ``line`` (``None`` outside a fence).
-
-    A fence opens on a line starting with three or more backticks or tildes and
-    closes on a bare line of the same character that is at least as long.
-    """
-    match = _FENCE_RE.match(line)
-    if not match:
-        return fence
-    marker = match.group(1)
-    if fence is None:
-        return marker
-    if marker[0] == fence[0] and len(marker) >= len(fence) and line.strip() == marker:
-        return None
-    return fence
-
-
 def _paragraphs(lines: List[str]) -> List[List[str]]:
     """Group lines into blank-line separated paragraphs.
 
@@ -55,15 +36,14 @@ def _paragraphs(lines: List[str]) -> List[List[str]]:
     """
     paragraphs: List[List[str]] = []
     current: List[str] = []
-    fence = None
+    fences = FenceTracker()
     for line in lines:
-        if fence is None and not line.strip():
+        if fences.feed(line) is None and not line.strip():
             if current:
                 paragraphs.append(current)
                 current = []
             continue
         current.append(line)
-        fence = _fence_state(line, fence)
     if current:
         paragraphs.append(current)
     return paragraphs
@@ -73,17 +53,16 @@ def _atoms(paragraph: List[str]) -> List[str]:
     """Split a paragraph into its lines, keeping each fenced block as one atom."""
     atoms: List[str] = []
     fence_lines: List[str] = []
-    fence = None
+    fences = FenceTracker()
     for line in paragraph:
-        new_fence = _fence_state(line, fence)
-        if fence is None and new_fence is None:
+        role = fences.feed(line)
+        if role is None:
             atoms.append(line)
         else:
             fence_lines.append(line)
-            if new_fence is None:
+            if role == "close":
                 atoms.append('\n'.join(fence_lines))
                 fence_lines = []
-        fence = new_fence
     if fence_lines:
         atoms.append('\n'.join(fence_lines))
     return atoms
@@ -207,7 +186,7 @@ class ProseChunkingStrategy(ProcessingStrategy):
         if self._max_tokens <= 0 or get_token_count(text.strip()) <= self._max_tokens:
             return [text]
 
-        lines = text.strip().split('\n')
+        lines = strip_text(text).split('\n')
         heading = lines[0] if _heading_level(lines[0].strip()) else None
         prefix = f"{heading}\n\n" if heading else ""
         body = lines[1:] if heading else lines

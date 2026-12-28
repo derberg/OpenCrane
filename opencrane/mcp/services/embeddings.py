@@ -9,6 +9,7 @@ from typing import List, Dict, Any, Union
 from sentence_transformers import SentenceTransformer
 from opencrane.shared.config import get_config, resolve_trust_remote_code
 from opencrane.shared.models.vector_chunk import DEFAULT_EMBEDDING_DIM, EmbeddingRecord, EmbeddingsFile, generate_chunk_id
+from opencrane.shared.utils.search_text import search_text, text_format
 from opencrane.shared.utils.embedding_prompts import format_document, resolve_document_prompt, resolve_query_prompt
 import json
 import hashlib
@@ -151,7 +152,8 @@ class EmbeddingService:
         for chunk in chunks:
             content = chunk['content']
             if isinstance(content, (dict, list)):
-                texts.append(yaml.dump(content, default_flow_style=False, allow_unicode=True))
+                text = yaml.dump(content, default_flow_style=False, allow_unicode=True)
+                texts.append(search_text(text, content, chunk.get('metadata')))
             else:
                 texts.append(content)
         # The effective prompt (env, the model's own, or a known default) is
@@ -210,6 +212,7 @@ class EmbeddingService:
             document_prompt=document_prompt,
             # Recorded so `index` can store it and the server embeds queries with it.
             query_prompt=resolve_query_prompt(self.model, self.model_name),
+            text_format=text_format(chunks),
             embeddings=embeddings
         )
 

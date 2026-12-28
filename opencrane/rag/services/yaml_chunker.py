@@ -33,6 +33,9 @@ _YAML_LANGUAGES = frozenset({'yaml', 'yml'})
 # The fence language: the leading word of the opening fence's info string.
 _FENCE_LANGUAGE_RE = re.compile(r'\w+')
 
+_FENCE_STARTS = ('```', '~~~')
+_BARE_FENCE_RE = re.compile(r'\s*(?:`{3,}|~{3,})\s*')
+
 
 def _document_texts(text: str) -> list[str]:
     """The text of each YAML document in *text*, as written, in the order
@@ -83,12 +86,12 @@ class YamlChunkingStrategy(ProcessingStrategy):
             return False
         text = node.text.strip()
 
-        if text.startswith('```'):
+        if text.startswith(_FENCE_STARTS):
             opening, _, body = text.partition('\n')
             # The language is the leading word of the info string, read the
             # same way as the code strategy, so ``yaml{1}`` and
             # ``yaml title=...`` both count as ``yaml``.
-            language_match = _FENCE_LANGUAGE_RE.match(opening.lstrip('`').strip())
+            language_match = _FENCE_LANGUAGE_RE.match(opening.lstrip('`~').strip())
             body = self._strip_closing_fence(body)
             if language_match:
                 language = language_match.group(0).lower()
@@ -109,7 +112,7 @@ class YamlChunkingStrategy(ProcessingStrategy):
     def _strip_closing_fence(body: str) -> str:
         """Drop the closing fence line from the body of a fenced block."""
         lines = body.rstrip().split('\n')
-        if lines and lines[-1].strip().startswith('```'):
+        if _BARE_FENCE_RE.fullmatch(lines[-1]):
             lines = lines[:-1]
         return '\n'.join(lines)
 
@@ -210,14 +213,8 @@ class YamlChunkingStrategy(ProcessingStrategy):
         
         # Strip markdown fenced code block markers if present
         # This handles YAML embedded in markdown (e.g., in llms-full.txt)
-        if text.startswith('```'):
-            lines = text.split('\n')
-            # Remove first line (```yaml or ```) and last line (```)
-            if lines[-1].strip() == '```':
-                lines = lines[1:-1]
-            else:
-                lines = lines[1:]  # Only remove opening fence
-            text = '\n'.join(lines).strip()
+        if text.startswith(_FENCE_STARTS):
+            text = self._strip_closing_fence(text.partition('\n')[2]).strip()
         
         try:
             # Parse YAML - handle multi-doc

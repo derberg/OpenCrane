@@ -15,9 +15,11 @@ from opencrane.rag.services.table_chunker import _is_table_separator
 from opencrane.rag.services.llms_index import PAGE_SEPARATOR
 from opencrane.rag.services.utils.blocks import find_blocks
 from opencrane.rag.services.utils.markdown_structure import (
+    FenceTracker,
     HeadingTracker,
     lead_in_line,
     list_item_fence_mask,
+    wrap_in_fence,
 )
 from opencrane.shared.models.chunk import (
     BUILTIN_PROSE_METADATA_KEYS,
@@ -36,6 +38,8 @@ _NAVIGATED_TYPES = ("prose", "list_item", "table_row", "code_snippet", "yaml_con
 MAX_BLOCK_NESTING = 8
 
 _HEADING_PREFIX_RE = re.compile(r'^#{1,6}\s+')
+# A quick test for text that may hold a fenced YAML block.
+_YAML_FENCE_HINT_RE = re.compile(r'(?:```|~~~)ya?ml')
 _LEADING_URL_RE = re.compile(r'(https?://[^\s\]]+)(.*)$')
 
 # The SOURCE separator (``======``) emitted by the generator is always surrounded
@@ -121,12 +125,10 @@ def _nearest_heading(item):
 def _heading_lines(text: str) -> List[str]:
     """The heading lines of ``text``, outside code fences."""
     lines = []
-    in_fence = False
+    fences = FenceTracker()
     for line in text.split('\n'):
         stripped = line.strip()
-        if stripped.startswith('```'):
-            in_fence = not in_fence
-        elif not in_fence and _HEADING_PREFIX_RE.match(stripped):
+        if fences.feed(line) is None and _HEADING_PREFIX_RE.match(stripped):
             lines.append(stripped)
     return lines
 
@@ -169,7 +171,7 @@ def _assign_lead_ins(items):
             previous is not None
             and previous.block_tag is None
             and previous.source_url == item.source_url
-            and not previous.text.lstrip().startswith('```')
+            and not previous.text.lstrip().startswith(('```', '~~~'))
         ):
             item.lead_in = lead_in_line(previous.text)
         previous = item
@@ -189,7 +191,7 @@ def split_text_into_parts(text: str, block_tags) -> list:
     spans = {span.start: span for span in find_blocks(lines, block_tags)}
     parts = []
     current = []
-    in_code_block = False
+    fences = FenceTracker()
 
     def emit(part, tag=None):
         if part.strip():
@@ -207,16 +209,13 @@ def split_text_into_parts(text: str, block_tags) -> list:
             n = span.end + 1
             continue
         current.append(line)
-        if line.strip().startswith('```') and not item_fence[n]:
-            if not in_code_block:
-                if len(current) > 1:
-                    emit('\n'.join(current[:-1]).strip())
-                    current = [line]
-                in_code_block = True
-            else:
-                in_code_block = False
-                emit('\n'.join(current))
-                current = []
+        role = None if item_fence[n] else fences.feed(line)
+        if role == 'open':
+            emit('\n'.join(current[:-1]).strip())
+            current = [line]
+        elif role == 'close':
+            emit('\n'.join(current))
+            current = []
         n += 1
     if current:
         emit('\n'.join(current).strip())
@@ -239,7 +238,7 @@ def extract_yaml_items(sections):
         # If section contains yaml fences, extract them
         # A declared block reaches its strategy whole, so its
         # YAML stays inside it.
-        if getattr(section, 'block_tag', None) is None and ('```yaml' in section.text or '```yml' in section.text):
+        if getattr(section, 'block_tag', None) is None and _YAML_FENCE_HINT_RE.search(section.text):
             logger.debug(f"Extracting YAML blocks from section ({len(section.text)} chars)")
             yaml_blocks = extractor.extract_yaml_blocks(section.text, section.source_url or "")
             
@@ -248,7 +247,7 @@ def extract_yaml_items(sections):
                 # Create separate items for each YAML block
                 for block in yaml_blocks:
                     # Wrap in fenced block so YamlChunkingStrategy can process it
-                    yaml_text = f"```yaml\n{block.yaml_content}\n```"
+                    yaml_text = wrap_in_fence(block.yaml_content, 'yaml')
                     result.append(TextItem(yaml_text, block.source_url, section.heading_ancestry))
 
                 # Keep the surrounding prose, with the extracted
@@ -615,7 +614,7 @@ class FileProcessor:
                     return _assign_lead_ins(self._extract_yaml_from_sections(sections))
                 else:
                     # For small files, also extract YAML if present
-                    if '```yaml' in self.content or '```yml' in self.content:
+                    if _YAML_FENCE_HINT_RE.search(self.content):
                         logger.debug(f"Small file with YAML blocks detected, extracting")
                         # Create a single section (source_url will be None for small files without markers)
                         section = FakeTextItem(self.content, None)
@@ -694,10 +693,9 @@ class FileProcessor:
                     # fenced blocks are not treated as page boundaries.
                     segments = []
                     current = []
-                    in_fence = False
+                    fences = FenceTracker()
                     for line in block.split('\n'):
-                        if line.strip().startswith('```'):
-                            in_fence = not in_fence
+                        in_fence = fences.feed(line) is not None
                         if re.match(r'^#\s+', line) and current and not in_fence:
                             segments.append('\n'.join(current))
                             current = [line]
@@ -768,6 +766,7 @@ class FileProcessor:
                             break
                 
                 in_code_block = False
+                fences = FenceTracker()
                 # The declared block being collected, as (last line, tag).
                 open_block = None
                 current_heading = None
@@ -894,21 +893,19 @@ class FileProcessor:
                         current_heading = line
 
                     # Track code block state
-                    if line.strip().startswith('```') and not item_fence[n]:
-                        if not in_code_block:
-                            # Starting a code block - save accumulated prose before it
-                            if len(current_section) > 1:  # More than just the ``` line
-                                section_text = '\n'.join(current_section[:-1]).strip()
-                                if section_text:
-                                    sections.append(_emit(section_text))
-                                current_section = [line]
-                            in_code_block = True
-                        else:
-                            # Ending a code block - save the code block
-                            in_code_block = False
-                            section_text = '\n'.join(current_section)
-                            sections.append(_new_item(section_text))
-                            current_section = []
+                    role = None if item_fence[n] else fences.feed(line)
+                    if role == 'open':
+                        # Starting a code block - save accumulated prose before it
+                        section_text = '\n'.join(current_section[:-1]).strip()
+                        if section_text:
+                            sections.append(_emit(section_text))
+                        current_section = [line]
+                        in_code_block = True
+                    elif role == 'close':
+                        # Ending a code block - save the code block
+                        in_code_block = False
+                        sections.append(_new_item('\n'.join(current_section)))
+                        current_section = []
                 
                 # Add final section
                 if current_section:

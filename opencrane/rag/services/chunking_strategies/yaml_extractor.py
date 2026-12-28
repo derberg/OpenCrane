@@ -4,6 +4,11 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 import re
 
+from opencrane.rag.services.utils.markdown_structure import FenceTracker
+
+# An unindented opening fence with yaml or yml and nothing after it.
+_YAML_OPENING_RE = re.compile(r'^(?:`{3,}|~{3,})(?:yaml|yml)\s*$')
+
 
 class YamlBlock(BaseModel):
     """Represents a YAML block extracted from markdown."""
@@ -30,20 +35,21 @@ class YamlExtractor:
         """
         blocks = []
         lines = markdown_content.split('\n')
+        fences = FenceTracker()
         
         i = 0
         while i < len(lines):
             line = lines[i]
             
-            # Match ```yaml or ```yml
-            if re.match(r'^```(yaml|yml)\s*$', line):
+            # A yaml fence shown inside another fence is code, not a block
+            if fences.feed(line) == 'open' and _YAML_OPENING_RE.match(line):
                 block_start_line = i + 1  # Line number (1-indexed)
                 yaml_lines = []
                 original_yaml_file = None
                 
-                # Collect lines until closing ```
+                # Collect lines until the closing fence
                 i += 1
-                while i < len(lines) and not lines[i].strip().startswith('```'):
+                while i < len(lines) and fences.feed(lines[i]) != 'close':
                     yaml_lines.append(lines[i])
                     
                     # Check for original file comment in first few lines

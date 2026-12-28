@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from opencrane.rag.services.utils.chunk_id_generator import generate_unique_chunk_id
+from opencrane.rag.services.utils.markdown_structure import fence_mask
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
 from opencrane.rag.services.base_strategy import ProcessingStrategy
@@ -276,25 +277,13 @@ class TableChunkingStrategy(ProcessingStrategy):
     # --- region splitting ---------------------------------------------------
 
     @staticmethod
-    def _fence_mask(lines: List[str]) -> List[bool]:
-        mask = [False] * len(lines)
-        in_fence = False
-        for i, line in enumerate(lines):
-            if line.strip().startswith("```"):
-                mask[i] = True
-                in_fence = not in_fence
-            elif in_fence:
-                mask[i] = True
-        return mask
-
-    @staticmethod
     def _is_row(line: str) -> bool:
         s = line.strip()
         return "|" in s and not _is_table_separator(s)
 
     def _has_table_outside_fences(self, text: str) -> bool:
         lines = text.split("\n")
-        mask = self._fence_mask(lines)
+        mask = fence_mask(lines)
         for i in range(len(lines) - 1):
             if mask[i] or mask[i + 1]:
                 continue
@@ -304,7 +293,7 @@ class TableChunkingStrategy(ProcessingStrategy):
 
     def _split_regions(self, text: str):
         lines = text.split("\n")
-        mask = self._fence_mask(lines)
+        mask = fence_mask(lines)
         regions = []
         other: List[str] = []
         i = 0

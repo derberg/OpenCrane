@@ -6,9 +6,11 @@ from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_valid
 
 
 # Chunk types that OpenCrane's own strategies and walkers emit. Each one has a
-# fixed metadata contract, checked in Chunk.validate_content_and_metadata.
+# fixed metadata contract, checked in Chunk.validate_content_and_metadata. The
+# exception is asyncapi_spec: the docs used that name in their custom walker
+# example, so a project walker can emit it with other metadata.
 BUILTIN_CHUNK_TYPES = frozenset({
-    "prose", "code_snippet", "crd_definition", "openapi_spec",
+    "prose", "code_snippet", "crd_definition", "openapi_spec", "asyncapi_spec",
     "yaml_content", "json_schema", "list_item", "table_row",
 })
 

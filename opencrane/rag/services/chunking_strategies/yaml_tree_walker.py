@@ -19,6 +19,7 @@ class YamlTreeWalker(ABC):
     Subclasses implement schema-specific chunking logic for:
     - Kubernetes CRDs (K8sCRDTreeWalker)
     - OpenAPI specs (OpenAPITreeWalker)
+    - AsyncAPI specs (AsyncAPITreeWalker)
     - JSON Schema (JsonSchemaTreeWalker)
     """
 

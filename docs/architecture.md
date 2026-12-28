@@ -70,7 +70,7 @@ The `opencrane chunk` command splits the combined `llms-full.txt` bundle into ty
 
 Chunking strategies run in the following order, and the first strategy that matches a fragment handles it:
 
-1. YAML: sends structured YAML specs, such as CRDs and OpenAPI specs, to [tree walkers](../README.md#write-a-custom-yaml-tree-walker), which create one chunk for each field or element. Other YAML becomes a `yaml_content` chunk.
+1. YAML: sends structured YAML specs, such as CRDs, OpenAPI specs, and AsyncAPI specs, to [tree walkers](../README.md#write-a-custom-yaml-tree-walker), which create one chunk for each field or element. Other YAML becomes a `yaml_content` chunk.
 2. Code: handles fenced code blocks and detects the language.
 3. Table: creates one `table_row` chunk for each data row.
 4. List: creates one `list_item` chunk for each list item, nested items included.
@@ -117,7 +117,7 @@ The server always lists `search_docs` and `health`. It lists the other tools onl
 | Tool | Condition | Description |
 |---|---|---|
 | `search_docs` | Always present | Searches all indexed chunks. See [Search modes](#search-modes). |
-| `get_yaml_definition` | CRD, OpenAPI, or JSON Schema chunks indexed | Returns a complete YAML document by chunk ID, with breadcrumb comments that show its location. |
+| `get_yaml_definition` | CRD, OpenAPI, AsyncAPI, or JSON Schema chunks indexed | Returns a complete YAML document by chunk ID, with breadcrumb comments that show its location. |
 | `get_metadata_schema` | At least one other conditional tool present | Returns the reference documentation for the chunk metadata fields. |
 | `get_list_members` | List item chunks indexed | Returns all items of a list by list ID. |
 | `get_table_members` | Table row chunks indexed | Returns all rows of a table by table ID. |

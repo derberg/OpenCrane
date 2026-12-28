@@ -8,7 +8,7 @@ from pathlib import Path
 from opencrane.rag.services.base_strategy import ProcessingStrategy
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
-from opencrane.shared.utils.metadata_helpers import extract_crd_identity, is_openapi_spec, extract_openapi_metadata, is_json_schema
+from opencrane.shared.utils.metadata_helpers import extract_crd_identity, is_asyncapi_spec, is_openapi_spec, extract_openapi_metadata, is_json_schema
 from opencrane.shared.config import get_config
 
 logger = logging.getLogger(__name__)
@@ -24,7 +24,7 @@ def _is_k8s_crd(doc: Dict[str, Any]) -> bool:
 
 def _has_yaml_tree_chunking_support(doc: Dict[str, Any]) -> bool:
     """Check if document type is supported by tree walkers."""
-    return _is_k8s_crd(doc) or is_openapi_spec(doc) or is_json_schema(doc)
+    return _is_k8s_crd(doc) or is_openapi_spec(doc) or is_asyncapi_spec(doc) or is_json_schema(doc)
 
 
 # Fence languages that the YAML strategy always claims.
@@ -58,13 +58,14 @@ class YamlChunkingStrategy(ProcessingStrategy):
         Args:
             yaml_tree_walkers: Optional list of walker classes to use.  When
                 None, falls back to the built-in defaults (K8sCRD, OpenAPI,
-                JsonSchema) so existing call-sites keep working unchanged.
+                AsyncAPI, JsonSchema) so existing call-sites keep working unchanged.
         """
         if yaml_tree_walkers is None:
             from opencrane.rag.services.chunking_strategies.k8s_crd_tree_walker import K8sCRDTreeWalker
             from opencrane.rag.services.chunking_strategies.openapi_tree_walker import OpenAPITreeWalker
+            from opencrane.rag.services.chunking_strategies.asyncapi_tree_walker import AsyncAPITreeWalker
             from opencrane.rag.services.chunking_strategies.json_schema_tree_walker import JsonSchemaTreeWalker
-            self.yaml_tree_walkers = [K8sCRDTreeWalker, OpenAPITreeWalker, JsonSchemaTreeWalker]
+            self.yaml_tree_walkers = [K8sCRDTreeWalker, OpenAPITreeWalker, AsyncAPITreeWalker, JsonSchemaTreeWalker]
         else:
             self.yaml_tree_walkers = yaml_tree_walkers
 
@@ -253,9 +254,8 @@ class YamlChunkingStrategy(ProcessingStrategy):
     def _process_with_tree_walker(self, doc: Dict[str, Any], source_file: Path, base_source_url: str | None) -> List[Chunk]:
         """Process YAML using tree walkers for rich metadata.
 
-        Iterates through the configured walker classes, instantiates the first
-        one whose ``can_handle`` classmethod returns True, and invokes its
-        ``walk`` method.
+        Instantiates the walker class that ``_select_walker`` picks and invokes
+        its ``walk`` method.
 
         Args:
             doc: Parsed YAML document.
@@ -263,15 +263,30 @@ class YamlChunkingStrategy(ProcessingStrategy):
             base_source_url: Optional source URL.
         """
         source_url = base_source_url or str(source_file)
-        for walker_cls in self.yaml_tree_walkers:
-            if walker_cls.can_handle(doc):
-                walker = walker_cls(
-                    yaml_dict=doc,
-                    source_url=source_url,
-                    source_file=source_file
-                )
-                return walker.walk()
-        return []  # No walker matched
+        walker_cls = self._select_walker(doc)
+        if walker_cls is None:
+            return []
+        return walker_cls(
+            yaml_dict=doc,
+            source_url=source_url,
+            source_file=source_file
+        ).walk()
+
+    def _select_walker(self, doc: Dict[str, Any]):
+        """Return the first configured walker that handles the document, or None.
+
+        A project walker listed after the built-in AsyncAPI walker wins over it.
+        A project with its own AsyncAPI walker, written before the built-in one
+        existed, would otherwise lose its chunks and metadata without an error.
+        """
+        from opencrane.walkers import AsyncAPITreeWalker, JsonSchemaTreeWalker, K8sCRDTreeWalker, OpenAPITreeWalker
+
+        builtin = (K8sCRDTreeWalker, OpenAPITreeWalker, AsyncAPITreeWalker, JsonSchemaTreeWalker)
+        matches = (walker_cls for walker_cls in self.yaml_tree_walkers if walker_cls.can_handle(doc))
+        first = next(matches, None)
+        if first is AsyncAPITreeWalker:
+            return next((walker_cls for walker_cls in matches if walker_cls not in builtin), first)
+        return first
 
     def _process_yaml_doc(
         self, doc: Dict[str, Any], source_file: Path, config, base_source_url: str | None = None,

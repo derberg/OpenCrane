@@ -47,7 +47,10 @@ class DetailsChunkingStrategy(ProcessingStrategy):
         if not body.strip():
             return []
         if title:
-            body = f"{'#' * self._title_level(node)} {title}\n\n{body.strip()}"
+            # Keep the indent of the first line. When that line is a fence, its
+            # closing fence is judged by this indent.
+            body = body.strip("\n").rstrip()
+            body = f"{'#' * self._title_level(node)} {title}\n\n{body}"
         chunks = self.chunk_text(body, node, source_file)
         if title:
             for chunk in chunks:

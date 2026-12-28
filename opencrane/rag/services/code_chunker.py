@@ -11,6 +11,7 @@ from opencrane.rag.services.utils.markdown_structure import (
     fence_roles,
     has_fence_outside_list_items,
     lead_in_line,
+    strip_text,
     wrap_in_fence,
 )
 from opencrane.shared.models.chunk import Chunk
@@ -57,7 +58,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
             
         # Check if text contains fenced code blocks
         # BUT: only process if it's primarily code, not mixed prose/code document
-        text = self._node_text(node)
+        text = strip_text(node.text)
 
         # Code blocks inside list items belong to the list: leave the node to
         # the list strategy, which keeps each code block inside its item.
@@ -76,15 +77,6 @@ class CodeChunkingStrategy(ProcessingStrategy):
         # Or if the document is small (<50 lines)
         return (total_lines < 50) or (code_lines / max(total_lines, 1) > 0.5)
 
-    @staticmethod
-    def _node_text(node) -> str:
-        """The text of ``node`` without blank edges.
-
-        The first line keeps its indent, because the closing fence is judged
-        by the indent of the opening one.
-        """
-        return node.text.strip('\n').rstrip()
-
     def process(self, node, source_file: Path) -> List[Chunk]:
         """Process code node into chunks with language metadata.
         
@@ -93,7 +85,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
             source_file: Path to source file.
         """
         chunks = []
-        text = self._node_text(node)
+        text = strip_text(node.text)
         node_source_url = getattr(node, 'source_url', None)  # Authoritative source from file processor
 
         segments = self._split_segments(text)
@@ -159,30 +151,28 @@ class CodeChunkingStrategy(ProcessingStrategy):
         current_language = 'unknown'
         current = []
 
-        def flush_text():
-            if '\n'.join(current).strip():
-                segments.append(('text', '', '\n'.join(current)))
+        def flush(is_code):
+            content = '\n'.join(current)
+            if is_code and current:
+                segments.append(('code', current_language, content))
+            elif not is_code and content.strip():
+                segments.append(('text', '', content))
 
         for line in lines:
+            in_code = role in ('open', 'code')
             role = fences.feed(line)
+            # A block ends at its closing fence, or without one when the list
+            # item that holds it ends.
+            if (in_code and role != 'code') or role == 'open':
+                flush(in_code)
+                current = []
             if role == 'open':
-                flush_text()
                 lang_match = re.match(r'\w+', fences.info)
                 current_language = lang_match.group(0) if lang_match else 'unknown'
-                current = []
-            elif role == 'close':
-                if current:
-                    segments.append(('code', current_language, '\n'.join(current)))
-                current = []
-            else:
+            elif role != 'close':
                 current.append(line)
 
-        if role in ('open', 'code'):
-            # Handle unclosed code block
-            if current:
-                segments.append(('code', current_language, '\n'.join(current)))
-        else:
-            flush_text()
+        flush(role in ('open', 'code'))
 
         return segments
 

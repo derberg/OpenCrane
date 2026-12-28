@@ -5,7 +5,7 @@ import re
 from typing import List
 from pathlib import Path
 from opencrane.rag.services.base_strategy import ProcessingStrategy
-from opencrane.rag.services.utils.markdown_structure import FenceTracker
+from opencrane.rag.services.utils.markdown_structure import FenceTracker, strip_text
 from opencrane.shared.config import get_config
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
@@ -186,7 +186,7 @@ class ProseChunkingStrategy(ProcessingStrategy):
         if self._max_tokens <= 0 or get_token_count(text.strip()) <= self._max_tokens:
             return [text]
 
-        lines = text.strip().split('\n')
+        lines = strip_text(text).split('\n')
         heading = lines[0] if _heading_level(lines[0].strip()) else None
         prefix = f"{heading}\n\n" if heading else ""
         body = lines[1:] if heading else lines

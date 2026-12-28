@@ -17,7 +17,8 @@ _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
 _FENCE_OPEN_RE = re.compile(r"^(\s*(?:(?:\d+\.|[-*+])\s+)*)(`{3,}(?=[^`]*$)|~{3,})(.*)$")
 _FENCE_CLOSE_RE = re.compile(r"^(\s*)(`{3,}|~{3,})\s*$")
 _FENCE_LINE_RE = re.compile(r"^\s*(?:`{3,}|~{3,})")
-_LEADING_BACKTICKS_RE = re.compile(r"^\s*(`{3,})", re.MULTILINE)
+_LEADING_BACKTICKS_RE = re.compile(r"^[ \t]*(`{3,})", re.MULTILINE)
+_BLANK_START_RE = re.compile(r"\A(?:[ \t]*\n)+")
 
 
 def _indent_width(prefix: str) -> int:
@@ -83,6 +84,16 @@ def fence_mask(lines: List[str]) -> List[bool]:
         role is not None and not (role == "open" and _LIST_MARKER_RE.match(line))
         for role, line in zip(fence_roles(lines), lines)
     ]
+
+
+def strip_text(text: str) -> str:
+    """Strip ``text``, but keep the indent of a fence on its first line.
+
+    The tracker judges a closing fence by the indent of the opening fence. With
+    a plain ``strip()``, a block indented 4 or more spaces never closes.
+    """
+    text = _BLANK_START_RE.sub("", text).rstrip()
+    return text if _FENCE_LINE_RE.match(text) else text.lstrip()
 
 
 def wrap_in_fence(code: str, language: str = "") -> str:

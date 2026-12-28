@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import List
 
 from opencrane.rag.services.base_strategy import ProcessingStrategy
+from opencrane.rag.services.utils.markdown_structure import strip_text
 from opencrane.shared.models.chunk import Chunk
 
 _OPENING_RE = re.compile(r"<details(?:\s[^>]*)?>")
@@ -47,10 +48,7 @@ class DetailsChunkingStrategy(ProcessingStrategy):
         if not body.strip():
             return []
         if title:
-            # Keep the indent of the first line. When that line is a fence, its
-            # closing fence is judged by this indent.
-            body = body.strip("\n").rstrip()
-            body = f"{'#' * self._title_level(node)} {title}\n\n{body}"
+            body = f"{'#' * self._title_level(node)} {title}\n\n{strip_text(body)}"
         chunks = self.chunk_text(body, node, source_file)
         if title:
             for chunk in chunks:

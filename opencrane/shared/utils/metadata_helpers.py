@@ -52,6 +52,19 @@ def extract_openapi_metadata(yaml_data: Dict[str, Any]) -> Dict[str, Any]:
     return metadata
 
 
+def is_asyncapi_spec(yaml_data: Dict[str, Any]) -> bool:
+    """Check if YAML data is an AsyncAPI 2.x or 3.x specification.
+
+    Args:
+        yaml_data: Parsed YAML dictionary.
+
+    Returns:
+        True if it looks like an AsyncAPI spec, False otherwise.
+    """
+    version = yaml_data.get("asyncapi")
+    return isinstance(version, str) and version.startswith(("2.", "3."))
+
+
 def is_json_schema(yaml_data: Dict[str, Any]) -> bool:
     """Check if YAML data is a JSON Schema document.
 

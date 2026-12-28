@@ -18,7 +18,7 @@ class K8sCRDTreeWalker(YamlTreeWalker):
             source_file: Local file path (Path object or str)
             original_yaml_file: Optional original YAML file path
         """
-        super().__init__(yaml_dict, source_url, source_file, original_yaml_file)
+        super().__init__(self._sanitize_yaml_content(yaml_dict), source_url, source_file, original_yaml_file)
         self.crd_kind = self._extract_crd_kind()
         self.crd_group = self._extract_crd_group()
         

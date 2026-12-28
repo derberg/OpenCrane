@@ -807,7 +807,7 @@ class Config(OpenCraneConfig):
         ProseChunkingStrategy(),
     ]
     yaml_tree_walkers = [
-        *OpenCraneConfig.yaml_tree_walkers,  # keep CRD, OpenAPI, JSON Schema
+        *OpenCraneConfig.yaml_tree_walkers,  # keep CRD, OpenAPI, AsyncAPI, JSON Schema
         TerraformTreeWalker,
     ]
 ```
@@ -933,6 +933,7 @@ A YAML tree walker splits one kind of structured YAML document into chunks that 
 
 - `K8sCRDTreeWalker`: Kubernetes CustomResourceDefinitions
 - `OpenAPITreeWalker`: OpenAPI 3.x specs
+- `AsyncAPITreeWalker`: AsyncAPI 2.x and 3.x specs
 - `JsonSchemaTreeWalker`: JSON Schema documents
 
 ### Write a custom fence type

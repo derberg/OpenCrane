@@ -17,7 +17,7 @@ from opencrane.rag.services.list_chunker import ListChunkingStrategy
 from opencrane.rag.services.prose_chunker import ProseChunkingStrategy
 from opencrane.rag.services.details_chunker import DetailsChunkingStrategy
 from opencrane.rag.generate_llms_txt import slugify
-from opencrane.walkers import K8sCRDTreeWalker, OpenAPITreeWalker, JsonSchemaTreeWalker
+from opencrane.walkers import K8sCRDTreeWalker, OpenAPITreeWalker, AsyncAPITreeWalker, JsonSchemaTreeWalker
 
 
 # Built-in anchor-slug builders, selectable via
@@ -84,12 +84,13 @@ class OpenCraneConfig:
     ]
 
     # YAML tree walker classes for structured YAML chunking.
-    # CRD, OpenAPI, JSON Schema are generic formats included by default.
+    # CRD, OpenAPI, AsyncAPI, JSON Schema are generic formats included by default.
     # These are classes (not instances) — they are instantiated at processing time
     # with the parsed YAML dict, source_url, and source_file arguments.
     yaml_tree_walkers: List = [
         K8sCRDTreeWalker,
         OpenAPITreeWalker,
+        AsyncAPITreeWalker,
         JsonSchemaTreeWalker,
     ]
 

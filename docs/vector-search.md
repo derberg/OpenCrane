@@ -159,7 +159,7 @@ Each result contains the following fields:
 - `Type`: the chunk type
 - `Chunk ID`: the ID that the other tools take
 - `Token Count`: the size of the chunk
-- `Metadata`: the location and the section anchor of the chunk. CRD, OpenAPI, and JSON Schema results have no `Metadata` block. A chunk from a custom tree walker also shows its parent path and its number of siblings, when the walker records them.
+- `Metadata`: the location and the section anchor of the chunk. CRD, OpenAPI, and JSON Schema results have no `Metadata` block. An AsyncAPI chunk and a chunk from a custom tree walker also show the parent path and the number of siblings, when the walker records them.
 - `Content`: the chunk text, cut at 1,000 characters, with a tip that names the tool that returns the full text
 - `Score`: the score that orders the results. Its scale depends on the search mode and the reranker.
 
@@ -191,11 +191,11 @@ When the text contains the [access note](auth.md#keep-source-names-private), the
 
 ### `get_yaml_definition`
 
-The `get_yaml_definition` tool returns a CustomResourceDefinition (CRD), OpenAPI, or JSON Schema chunk as YAML. The tool is available only when the index contains CRD, OpenAPI, or JSON Schema chunks. Comment lines in the output show the following:
+The `get_yaml_definition` tool returns a CustomResourceDefinition (CRD), OpenAPI, AsyncAPI, or JSON Schema chunk as YAML. The tool is available only when the index contains CRD, OpenAPI, AsyncAPI, or JSON Schema chunks. Comment lines in the output show the following:
 
 - Location of the chunk in the YAML tree, and its parent path
 - Documentation URL
-- Schema kind and version, or the API endpoint
+- Schema kind and version, or the API endpoint or channel
 - Up to five sibling chunk IDs
 
 The following table lists the parameter of `get_yaml_definition`:
@@ -293,7 +293,7 @@ Location: Gateway operations > Upgrade the gateway
 
 The tool shows up to 50 items of a list and 50 rows of a table. For a longer list or table, the last line names the call that returns all of it, for example `get_table_members(table_id="{TABLE_ID}")`.
 
-The tool shows a code block or a YAML block as its fenced block, right after the sentence that introduces it on the page. A YAML block appears as it is written on the page, without the comments above its first line. A block with several YAML documents appears as one fenced block for each document. A CRD or OpenAPI spec that the chunker splits into `crd_definition` or `openapi_spec` chunks is not part of the section. To read one, use `get_yaml_definition`.
+The tool shows a code block or a YAML block as its fenced block, right after the sentence that introduces it on the page. A YAML block appears as it is written on the page, without the comments above its first line. A block with several YAML documents appears as one fenced block for each document. A CRD, OpenAPI, or AsyncAPI spec that the chunker splits into `crd_definition`, `openapi_spec`, or `asyncapi_spec` chunks is not part of the section. To read one, use `get_yaml_definition`.
 
 The chunker records where each list, table, code block, and YAML block sits on the page, in the `parent_chunk_id` and `doc_order` fields. A heading followed only by a list has no prose chunk of its own, so its list belongs to the enclosing section. With **include_subsections**, the tool shows that list with the sub-sections, where it sits on the page. When no section above a list, table, or block has a prose chunk, the list, table, or block belongs to the prose chunk right before it. A list, table, or block above the first prose chunk of a page belongs to that chunk, and the tool shows it above the text. An index made before OpenCrane recorded these fields returns sections without their lists, tables, code blocks, or YAML blocks. To add the fields, run `opencrane chunk`, `opencrane embed`, and `opencrane index` again.
 

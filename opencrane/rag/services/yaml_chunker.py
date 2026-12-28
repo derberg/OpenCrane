@@ -213,13 +213,18 @@ class YamlChunkingStrategy(ProcessingStrategy):
         
         # Strip markdown fenced code block markers if present
         # This handles YAML embedded in markdown (e.g., in llms-full.txt)
-        if text.startswith(_FENCE_STARTS):
+        fenced = text.startswith(_FENCE_STARTS)
+        if fenced:
             text = self._strip_closing_fence(text.partition('\n')[2]).strip()
         
         try:
             # Parse YAML - handle multi-doc
             data = list(yaml.safe_load_all(text))
             if not data:
+                return []
+            # Text after front matter parses as a plain string. Such a page is
+            # not YAML, so it goes whole to the next strategy.
+            if not fenced and any(isinstance(doc, str) for doc in data):
                 return []
             sources = _document_texts(text)
         except yaml.YAMLError as e:

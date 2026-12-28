@@ -222,9 +222,10 @@ class YamlChunkingStrategy(ProcessingStrategy):
             data = list(yaml.safe_load_all(text))
             if not data:
                 return []
-            # Text after front matter parses as a plain string. Such a page is
-            # not YAML, so it goes whole to the next strategy.
-            if not fenced and any(isinstance(doc, str) for doc in data):
+            # Text after front matter parses as a plain string, and a Markdown
+            # list as a YAML list. Such a page is not YAML, so it goes whole to
+            # the next strategy.
+            if not fenced and any(doc is not None and not isinstance(doc, dict) for doc in data):
                 return []
             sources = _document_texts(text)
         except yaml.YAMLError as e:

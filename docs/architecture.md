@@ -112,12 +112,13 @@ The `opencrane serve` command starts the MCP server on top of the indexed data. 
 
 ## MCP tools
 
-The server always lists `search_docs` and `health`. It lists the other tools only when the index holds the chunk types they work with. The following table lists each tool and the condition for it:
+The server always lists `search_docs` and `health`. It lists the other tools only when the index holds the chunk types they work with. The `show_schema` tool also needs an environment variable. The following table lists each tool and the condition for it:
 
 | Tool | Condition | Description |
 |---|---|---|
 | `search_docs` | Always present | Searches all indexed chunks. See [Search modes](#search-modes). |
 | `get_yaml_definition` | CRD, OpenAPI, AsyncAPI, or JSON Schema chunks indexed | Returns a complete YAML document by chunk ID, with breadcrumb comments that show its location. |
+| `show_schema` | `SCHEMA_VIEWER=true`, and CRD or OpenAPI chunks indexed | Shows the user a whole CRD or OpenAPI document as a tree. The tool is experimental. See [`show_schema`](vector-search.md#show_schema). |
 | `get_metadata_schema` | At least one other conditional tool present | Returns the reference documentation for the chunk metadata fields. |
 | `get_list_members` | List item chunks indexed | Returns all items of a list by list ID. |
 | `get_table_members` | Table row chunks indexed | Returns all rows of a table by table ID. |

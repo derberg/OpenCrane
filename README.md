@@ -429,6 +429,7 @@ The server always exposes the `search_docs` and `health` tools. The following to
 - `get_yaml_definition`
 - `get_section`
 - `get_metadata_schema`
+- `show_schema`, which also needs `SCHEMA_VIEWER=true`
 
 For the condition behind each tool, see [MCP tools](docs/architecture.md#mcp-tools). For the parameters, see [the MCP tools reference](docs/vector-search.md#mcp-tools).
 
@@ -706,6 +707,7 @@ The following table lists the variables:
 | `RERANKER_MODEL` | none | Cross-encoder model that turns on the built-in reranker. See [Search modes](docs/architecture.md#search-modes). |
 | `RERANK_DEPTH` | `50` | Number of candidates the reranker reorders |
 | `RERANKER_TRUST_REMOTE_CODE` | auto | `true` or `false`. When unset, only `nomic-ai/*` reranker models can run their own code. |
+| `SCHEMA_VIEWER` | `false` | When `true`, the server adds the experimental `show_schema` tool, which shows a CRD or OpenAPI document as a tree. See [`show_schema`](docs/vector-search.md#show_schema). |
 
 #### Variables for the HTTP transport
 
@@ -1051,7 +1053,7 @@ class Config(OpenCraneConfig):
     ]
 ```
 
-OpenCrane calls the synchronous or asynchronous `handler` as `handler(arguments, context)`. If `name` matches another extra tool or a built-in tool other than `get_section`, the server does not start.
+OpenCrane calls the synchronous or asynchronous `handler` as `handler(arguments, context)`. If `name` matches another extra tool or a built-in tool other than `get_section`, the server does not start. The name `show_schema` is reserved only when `SCHEMA_VIEWER=true`.
 
 The `context` argument is a `ToolContext` with the following members:
 

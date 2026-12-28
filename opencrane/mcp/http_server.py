@@ -25,6 +25,7 @@ from mcp.server.auth.provider import ProviderTokenVerifier
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import Tool
 
+from opencrane.mcp import schema_viewer
 from opencrane.mcp.services.embedding_settings import EmbeddingSettingsMismatch
 
 logger = logging.getLogger(__name__)
@@ -101,7 +102,7 @@ class _McpEndpoint:
     def add_skills(self, skills) -> None:
         from opencrane.mcp.skills import add_skills
 
-        add_skills(self._server, skills)
+        add_skills(self._server, skills, schema_viewer.extensions())
 
     def add_route(self, path, handler, methods) -> None:
         """Serve an HTTP route next to the MCP endpoint, without authentication."""
@@ -240,6 +241,9 @@ def _register_tools(mcp, source_keys=None):
             or has_prose_navigation):
         _register(mcp, "get_metadata_schema", s.GET_METADATA_SCHEMA_TOOL_DESCRIPTION,
                   s.GET_METADATA_SCHEMA_TOOL_SCHEMA, s.get_metadata_schema)
+
+    if schema_viewer.available():
+        mcp.add_tool(schema_viewer.tool(), schema_viewer.show_schema)
 
     # Project-defined tools (OpenCraneConfig.extra_tools); a name colliding with
     # a built-in raises here, so the server fails at startup.

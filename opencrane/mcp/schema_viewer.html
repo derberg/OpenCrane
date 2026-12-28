@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Schema viewer</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: var(--color-background-primary, light-dark(#ffffff, #1b1c1e));
+  --bg-soft: var(--color-background-secondary, light-dark(#f4f5f6, #26282b));
+  --text: var(--color-text-primary, light-dark(#1a1c1f, #ececee));
+  --muted: var(--color-text-secondary, light-dark(#5a6069, #a5abb4));
+  --line: var(--color-border-tertiary, light-dark(#e1e4e8, #383b40));
+  --accent: var(--color-text-info, light-dark(#1f5fbf, #8ab8f5));
+  --alert: var(--color-text-danger, light-dark(#b3372b, #f2998f));
+  --sans: var(--font-sans, system-ui, sans-serif);
+  --mono: var(--font-mono, ui-monospace, "SF Mono", Menlo, Consolas, monospace);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--sans); }
+#app { display: flex; flex-direction: column; max-height: var(--max-height, 640px); }
+body.fill #app { height: 100vh; max-height: none; }
+header { padding: 12px 14px 10px; border-bottom: 1px solid var(--line); }
+.title { display: flex; align-items: baseline; gap: 4px 10px; flex-wrap: wrap; }
+h1 { font-size: 16px; font-weight: 600; margin: 0; }
+.subtitle { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.actions { margin-left: auto; display: flex; gap: 12px; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: left; }
+button.link { color: var(--accent); font-size: 13px; }
+button.link:hover { text-decoration: underline; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 4px; }
+input { width: 100%; margin-top: 10px; padding: 6px 10px; font: inherit; color: inherit;
+  background: var(--bg-soft); border: 1px solid var(--line); border-radius: 6px; }
+main { overflow: auto; padding: 6px 8px 12px; flex: 1; min-height: 0; }
+h2 { font-size: 13px; font-weight: 600; margin: 14px 6px 4px; }
+.row { display: block; width: 100%; padding: 4px 6px 4px 22px; border-radius: 5px; position: relative; }
+button.row:hover { background: var(--bg-soft); }
+button.row::before { content: ""; position: absolute; left: 8px; top: 10px; width: 5px; height: 5px;
+  border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+button.row[aria-expanded="true"]::before { transform: rotate(45deg); }
+.focus > .row { background: var(--bg-soft); box-shadow: inset 2px 0 var(--accent); }
+.name { font: 13px/1.45 var(--mono); font-weight: 600; overflow-wrap: anywhere; }
+.type { font: 12px/1.45 var(--mono); color: var(--muted); margin-left: 8px; }
+.required { color: var(--alert); font-size: 12px; margin-left: 8px; }
+.method { display: inline-block; min-width: 52px; font: 12px/1.45 var(--mono); font-weight: 600; color: var(--accent); }
+.method.delete { color: var(--alert); }
+.brief { display: block; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[aria-expanded="true"] > .brief { display: none; }
+.children { margin-left: 10px; padding-left: 8px; border-left: 1px solid var(--line); }
+.details { padding: 2px 6px 6px 22px; font-size: 13px; }
+.details p { margin: 0 0 6px; white-space: pre-line; max-width: 72ch; overflow-wrap: anywhere; }
+.details dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+.details dt { color: var(--muted); }
+.details dd { margin: 0; font: 12px/1.6 var(--mono); overflow-wrap: anywhere; }
+.note { color: var(--muted); }
+.message { padding: 16px 14px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="app"><div class="message" role="status">Loading the schema…</div></div>
+<script>
+"use strict";
+
+// ---- Host protocol: JSON-RPC over postMessage (MCP Apps 2026-01-26) ----
+
+const pending = new Map();
+let nextId = 1;
+let host = {};
+
+function post(message) { window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*"); }
+
+function request(method, params) {
+  const id = nextId++;
+  post({ id, method, params });
+  return new Promise((resolve, reject) => pending.set(id, { resolve, reject }));
+}
+
+window.addEventListener("message", (event) => {
+  if (event.source !== window.parent) return;
+  const message = event.data;
+  if (!message || message.jsonrpc !== "2.0") return;
+  if (!message.method) {
+    const call = pending.get(message.id);
+    pending.delete(message.id);
+    if (call) message.error ? call.reject(new Error(message.error.message)) : call.resolve(message.result);
+    return;
+  }
+  const params = message.params || {};
+  if (message.method === "ui/notifications/tool-result") showResult(params);
+  else if (message.method === "ui/notifications/tool-cancelled") showMessage("The tool call was cancelled.");
+  else if (message.method === "ui/notifications/host-context-changed") applyContext(params);
+  else if (message.id !== undefined) {
+    if (message.method === "ping" || message.method === "ui/resource-teardown") post({ id: message.id, result: {} });
+    else post({ id: message.id, error: { code: -32601, message: "Method not found" } });
+  }
+});
+
+function applyContext(context) {
+  Object.assign(host, context);
+  const root = document.documentElement;
+  if (host.theme) root.style.colorScheme = host.theme;
+  for (const [name, value] of Object.entries(host.styles?.variables || {})) {
+    if (name.startsWith("--") && value) root.style.setProperty(name, value);
+  }
+  const size = host.containerDimensions || {};
+  document.body.classList.toggle("fill", "height" in size || host.displayMode === "fullscreen");
+  if (size.maxHeight) root.style.setProperty("--max-height", Math.min(size.maxHeight, 640) + "px");
+}
+
+new ResizeObserver(() => {
+  const box = document.getElementById("app").getBoundingClientRect();
+  post({ method: "ui/notifications/size-changed", params: { width: Math.ceil(box.width), height: Math.ceil(box.height) } });
+}).observe(document.getElementById("app"));
+
+// ---- Drawing. Schema text comes from documentation, so it is only ever set as text. ----
+
+const SPLIT = "x-opencrane-split";
+const METHODS = ["get", "post", "put", "patch", "delete", "options", "head", "trace"];
+const LIMITS = ["format", "default", "const", "pattern", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum",
+  "minLength", "maxLength", "minItems", "maxItems", "uniqueItems", "multipleOf", "nullable", "readOnly", "writeOnly",
+  "deprecated", "example", "x-kubernetes-int-or-string", "x-kubernetes-preserve-unknown-fields"];
+const MAX_MATCHES = 100;
+let view = null;
+
+function el(tag, className, ...children) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  node.append(...children.filter((child) => child || child === 0));
+  return node;
+}
+
+function button(label, action) {
+  const node = el("button", "link", label);
+  node.type = "button";
+  node.addEventListener("click", action);
+  return node;
+}
+
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const show = (value) => (typeof value === "string" ? value : JSON.stringify(value));
+
+function showMessage(text) {
+  const message = el("div", "message", text);
+  message.setAttribute("role", "status");
+  document.getElementById("app").replaceChildren(message);
+}
+
+/** Follow a local $ref. The result keeps the name for the type label. */
+function resolve(schema) {
+  const names = [];
+  const seen = new Set();
+  while (isObject(schema) && typeof schema.$ref === "string" && !seen.has(schema.$ref)) {
+    const ref = schema.$ref;
+    seen.add(ref);
+    names.push(ref.split("/").pop());
+    let target = ref.startsWith("#/") ? view.document : undefined;
+    for (const part of ref.slice(2).split("/")) {
+      const key = part.replace(/~1/g, "/").replace(/~0/g, "~");
+      target = isObject(target) && Object.hasOwn(target, key) ? target[key] : undefined;
+    }
+    if (target === undefined) return { schema: { missing: ref }, name: names[0] };
+    schema = target;
+  }
+  return { schema: isObject(schema) ? schema : {}, name: names[0] };
+}
+
+function typeOf(raw) {
+  const { schema, name } = resolve(raw);
+  if (name) return name;
+  if (schema.type === "array" || schema.items) return `array of ${typeOf(schema.items || {})}`;
+  const type = Array.isArray(schema.type) ? schema.type.join(" | ") : schema.type;
+  if (type) return isObject(schema.additionalProperties) ? `map of ${typeOf(schema.additionalProperties)}` : type;
+  for (const key of ["oneOf", "anyOf", "allOf"]) if (Array.isArray(schema[key])) return key;
+  if (schema.properties) return "object";
+  return schema["x-kubernetes-int-or-string"] ? "integer | string" : "any";
+}
+
+/** The rows under a schema: [{ name, schema, required, key }], where key is the path step. */
+function childrenOf(raw, depth = 0) {
+  const { schema } = resolve(raw);
+  const rows = [];
+  // An array of itself, or an allOf that includes itself, would never end.
+  if (depth > 8) return rows;
+  const required = Array.isArray(schema.required) ? schema.required : [];
+  for (const [name, child] of Object.entries(isObject(schema.properties) ? schema.properties : {})) {
+    rows.push({ name, schema: child, required: required.includes(name), key: ["properties", name] });
+  }
+  if (isObject(schema.items)) {
+    // Skip the "items" level: show the fields of an entry right under the array.
+    for (const row of childrenOf(schema.items, depth + 1)) rows.push({ ...row, key: ["items", ...row.key] });
+  }
+  if (isObject(schema.additionalProperties)) {
+    rows.push({ name: "<key>", schema: schema.additionalProperties, key: ["additionalProperties"] });
+  }
+  for (const key of ["allOf", "oneOf", "anyOf"]) {
+    (Array.isArray(schema[key]) ? schema[key] : []).forEach((option, index) => {
+      if (key === "allOf") rows.push(...childrenOf(option, depth + 1).map((row) => ({ ...row, key: [key, String(index), ...row.key] })));
+      else rows.push({ name: `option ${index + 1}`, schema: option, key: [key, String(index)] });
+    });
+  }
+  return rows;
+}
+
+function details(raw) {
+  const { schema } = resolve(raw);
+  const box = el("div", "details");
+  const description = (isObject(raw) && raw.description) || schema.description;
+  if (description) box.append(el("p", "", show(description)));
+  if (schema[SPLIT]) {
+    box.append(el("p", "note", "The index has only the fields of this object. Its own description, and which fields it requires, are in the source."));
+  }
+  if (schema.missing) box.append(el("p", "note", `${schema.missing} is not in the index.`));
+  const list = el("dl");
+  const entry = schema.items ? resolve(schema.items).schema : {};
+  const values = schema.enum || entry.enum;
+  if (Array.isArray(values)) list.append(el("dt", "", "values"), el("dd", "", values.map(show).join(", ")));
+  for (const key of LIMITS) {
+    if (schema[key] !== undefined && schema[key] !== "") list.append(el("dt", "", key), el("dd", "", show(schema[key])));
+  }
+  if (list.children.length) box.append(list);
+  return box.children.length ? box : null;
+}
+
+/** A row that draws its content on first open, so recursive schemas are safe. */
+function expandable(label, brief, draw) {
+  const wrap = el("div");
+  if (!draw) {
+    wrap.append(el("div", "row", ...label));
+    return wrap;
+  }
+  const row = el("button", "row", ...label, brief && el("span", "brief", brief));
+  row.type = "button";
+  row.setAttribute("aria-expanded", "false");
+  let body = null;
+  wrap.toggle = (open = row.getAttribute("aria-expanded") !== "true") => {
+    if (open && !body) wrap.append((body = draw()));
+    if (body) body.hidden = !open;
+    row.setAttribute("aria-expanded", String(open));
+    return body;
+  };
+  row.addEventListener("click", () => wrap.toggle());
+  wrap.append(row);
+  return wrap;
+}
+
+function startsWith(path, prefix) { return prefix.every((step, index) => path[index] === step); }
+
+/** Open the row when the focus is on it or below it. */
+function openFocus(wrap, path, focus) {
+  if (!focus || !startsWith(focus, path)) return;
+  if (wrap.toggle) wrap.toggle(true);
+  if (focus.length === path.length) wrap.classList.add("focus");
+}
+
+function schemaRow({ name, schema, required }, path, focus) {
+  const label = [el("span", "name", name), el("span", "type", typeOf(schema)), required && el("span", "required", "required")];
+  const children = childrenOf(schema);
+  const info = details(schema);
+  const description = (isObject(schema) && schema.description) || resolve(schema).schema.description;
+  const wrap = expandable(label, description && show(description).split("\n")[0], (children.length || info) && (() => {
+    const body = el("div", "", details(schema));
+    if (children.length) body.append(schemaRows(children, path, focus));
+    return body;
+  }));
+  openFocus(wrap, path, focus);
+  return wrap;
+}
+
+function schemaRows(rows, path, focus) {
+  return el("div", "children", ...rows.map((row) => schemaRow(row, [...path, ...row.key], focus)));
+}
+
+function mediaRow(name, content, extra) {
+  const media = isObject(content) ? Object.entries(content) : [];
+  const [type, first] = media[0] || [];
+  if (isObject(first) && first.schema) {
+    const schema = extra ? { ...resolve(first.schema).schema, description: extra } : first.schema;
+    const row = schemaRow({ name, schema }, []);
+    const more = media.length > 1 ? `other media types: ${media.length - 1}` : "";
+    row.querySelector(".type").textContent = [typeOf(first.schema), type, more].filter(Boolean).join(" · ");
+    return row;
+  }
+  return expandable([el("span", "name", name), extra ? el("span", "type", extra) : ""]);
+}
+
+function operationRow(path, method, operation, focus) {
+  const label = [el("span", `method ${method}`, method.toUpperCase()), el("span", "name", path)];
+  const wrap = expandable(label, operation.summary || operation.description, () => {
+    const body = el("div");
+    const text = [operation.summary, operation.description].filter(Boolean).map(show).join("\n\n");
+    if (text) body.append(el("div", "details", el("p", "", text)));
+    const parameters = (operation.parameters || []).map((raw) => resolve(raw).schema);
+    if (parameters.length) {
+      body.append(el("h2", "", "Parameters"), el("div", "children", ...parameters.map((parameter) => {
+        const schema = { ...resolve(parameter.schema || { type: parameter.type }).schema };
+        if (parameter.description) schema.description = parameter.description;
+        const row = schemaRow({ name: parameter.name || "?", schema, required: parameter.required }, []);
+        row.querySelector(".type").textContent += ` in ${parameter.in || "?"}`;
+        return row;
+      })));
+    }
+    if (operation.requestBody) {
+      const requestBody = resolve(operation.requestBody).schema;
+      body.append(el("h2", "", "Request body"), el("div", "children", mediaRow("body", requestBody.content, requestBody.description)));
+    }
+    const responses = Object.entries(operation.responses || {});
+    if (responses.length) {
+      body.append(el("h2", "", "Responses"), el("div", "children", ...responses.map(([status, raw]) => {
+        const response = resolve(raw).schema;
+        const content = response.content || (response.schema && { "": { schema: response.schema } });
+        return mediaRow(status, content, response.description);
+      })));
+    }
+    return body;
+  });
+  openFocus(wrap, ["paths", path, method], focus);
+  return wrap;
+}
+
+/** The top level: [{ title, rows: [{ text, draw }] }]. */
+function sections() {
+  const doc = view.document;
+  if (view.format === "crd") {
+    const rows = childrenOf(doc).map((row) => ({ draw: (focus) => schemaRow(row, row.key, focus) }));
+    return [{ title: "", rows }];
+  }
+  const groups = new Map();
+  for (const [path, item] of Object.entries(doc.paths || {})) {
+    for (const method of METHODS) {
+      const operation = item[method];
+      if (!isObject(operation)) continue;
+      const tag = (operation.tags || [])[0] || "Endpoints";
+      if (!groups.has(tag)) groups.set(tag, []);
+      groups.get(tag).push({ draw: (focus) => operationRow(path, method, operation, focus) });
+    }
+  }
+  const result = [...groups].map(([title, rows]) => ({ title, rows }));
+  const schemas = Object.entries(doc.components?.schemas || {});
+  if (schemas.length) {
+    result.push({ title: "Schemas", rows: schemas.map(([name, schema]) => ({
+      draw: (focus) => schemaRow({ name, schema }, ["components", "schemas", name], focus),
+    })) });
+  }
+  return result;
+}
+
+/** Every field and endpoint whose name matches. It does not follow $ref: each schema is listed once. */
+function search(query) {
+  const matches = [];
+  const visit = (rows, prefix) => {
+    for (const row of rows) {
+      const name = prefix ? `${prefix}.${row.name}` : row.name;
+      if (row.name.toLowerCase().includes(query)) matches.push(schemaRow({ ...row, name }, []));
+      if (!(isObject(row.schema) && row.schema.$ref)) visit(childrenOf(withoutRefs(row.schema)), name);
+    }
+  };
+  const doc = view.document;
+  if (view.format === "crd") visit(childrenOf(doc), "");
+  for (const [path, item] of Object.entries(doc.paths || {})) {
+    for (const method of METHODS) {
+      const operation = item[method];
+      if (isObject(operation) && `${method} ${path} ${operation.summary || ""}`.toLowerCase().includes(query)) {
+        matches.push(operationRow(path, method, operation));
+      }
+    }
+  }
+  visit(Object.entries(doc.components?.schemas || {}).map(([name, schema]) => ({ name, schema })), "");
+  return matches;
+}
+
+/** Drop references that childrenOf would follow by itself, so a recursive schema ends. */
+function withoutRefs(schema) {
+  if (!isObject(schema)) return {};
+  const copy = { ...schema };
+  if (isObject(copy.items)) copy.items = copy.items.$ref ? undefined : withoutRefs(copy.items);
+  if (Array.isArray(copy.allOf)) copy.allOf = copy.allOf.filter((option) => !(isObject(option) && option.$ref)).map(withoutRefs);
+  return copy;
+}
+
+function drawTree(main, focus) {
+  main.replaceChildren();
+  for (const { title, rows } of sections()) {
+    if (title) main.append(el("h2", "", title));
+    main.append(...rows.map((row) => row.draw(focus)));
+  }
+  if (!main.children.length) main.append(el("div", "message", "The index has no fields or endpoints of this schema."));
+}
+
+function showResult(result) {
+  if (result.isError || !isObject(result.structuredContent?.document)) {
+    const text = (result.content || []).filter((block) => block.type === "text").map((block) => block.text).join("\n");
+    showMessage(text || "The server returned no schema.");
+    return;
+  }
+  view = result.structuredContent;
+  const actions = el("div", "actions");
+  if (/^https?:\/\//.test(view.source_url)) {
+    actions.append(button("Open source", () => request("ui/open-link", { url: view.source_url }).catch(() => {})));
+  }
+  if ((host.availableDisplayModes || []).includes("fullscreen")) {
+    const toggle = button("", async () => {
+      const mode = host.displayMode === "fullscreen" ? "inline" : "fullscreen";
+      try { applyContext({ displayMode: (await request("ui/request-display-mode", { mode })).mode }); } catch { return; }
+      label();
+    });
+    const label = () => { toggle.textContent = host.displayMode === "fullscreen" ? "Exit full screen" : "Full screen"; };
+    label();
+    actions.append(toggle);
+  }
+  const input = el("input");
+  input.type = "search";
+  input.placeholder = view.format === "crd" ? "Find a field" : "Find an endpoint or field";
+  input.setAttribute("aria-label", input.placeholder);
+  const main = el("main");
+  input.addEventListener("input", () => {
+    const query = input.value.trim().toLowerCase();
+    if (!query) return drawTree(main, null);
+    const matches = search(query);
+    main.replaceChildren(...matches.slice(0, MAX_MATCHES));
+    if (!matches.length) main.append(el("div", "message", `No name contains “${input.value.trim()}”.`));
+    if (matches.length > MAX_MATCHES) main.append(el("div", "message", `${matches.length - MAX_MATCHES} more matches. Type more to narrow them down.`));
+  });
+  const head = el("header", "",
+    el("div", "title", el("h1", "", view.title), el("span", "subtitle", view.subtitle), actions), input);
+  if (view.skipped) head.append(el("div", "subtitle", `Parts of this schema that could not be read from the index: ${view.skipped}.`));
+  if (view.incomplete) head.append(el("div", "subtitle", "The index did not return every part of this schema, so some parts can be missing."));
+  if (view.mixed) head.append(el("div", "subtitle", "The index has more than one schema with this source and version and cannot tell them apart, so the tree can mix their parts."));
+  document.getElementById("app").replaceChildren(head, main);
+  drawTree(main, view.focus);
+  const target = main.querySelector(".focus");
+  if (target) main.scrollTop = target.offsetTop - main.offsetTop - 40;
+}
+
+request("ui/initialize", {
+  protocolVersion: "2026-01-26",
+  appInfo: { name: "opencrane-schema-viewer", version: "0.1.0" },
+  appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+}).then((result) => {
+  applyContext(result.hostContext || {});
+  post({ method: "ui/notifications/initialized", params: {} });
+}).catch((error) => showMessage(`The viewer could not connect to the client: ${error.message}`));
+</script>
+</body>
+</html>

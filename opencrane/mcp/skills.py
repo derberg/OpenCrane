@@ -181,12 +181,16 @@ def _visible_skills(skills: list[ProjectSkill]) -> tuple[ProjectSkill, ...]:
     return tuple(skill for skill in skills if set(skill.sources) <= set(decision))
 
 
-def add_skills(server, skills: list[ProjectSkill]) -> None:
+def add_skills(server, skills: list[ProjectSkill], extensions=()) -> None:
     """Serve *skills* on *server*. Call it at most once, before the server starts.
+
+    *extensions* are registered in the same step, because the SDK allows only one.
 
     Without skills, the server does not advertise the extension.
     """
     if not skills:
+        if extensions:
+            apply_extensions(server, list(extensions))
         return
     catalogs: dict[tuple[str, ...], SkillCatalog] = {}
 
@@ -197,5 +201,5 @@ def add_skills(server, skills: list[ProjectSkill]) -> None:
             catalogs[key] = SkillCatalog(*(skill.catalog for skill in visible))
         return catalogs[key]
 
-    apply_extensions(server, [Skills(get_catalog=get_catalog)])
+    apply_extensions(server, [*extensions, Skills(get_catalog=get_catalog)])
     logger.info(f"Serving project skills: {', '.join(skill.name for skill in skills)}")

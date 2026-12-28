@@ -210,6 +210,37 @@ The following example calls the tool:
 get_yaml_definition(chunk_id="{CHUNK_ID}")
 ```
 
+### `show_schema`
+
+The `show_schema` tool shows the user a whole CustomResourceDefinition (CRD) or OpenAPI document as a tree. The user can open fields and endpoints, and find them by name. The tool uses MCP Apps, the extension that lets a server show a page inside the chat. In a client without MCP Apps, the tool returns a text outline of the document.
+
+The tool is experimental and off by default. To turn it on, set `SCHEMA_VIEWER=true` and restart the server. The server then lists the tool when the index contains CRD or OpenAPI chunks.
+
+The following table lists the parameter of `show_schema`:
+
+| Parameter | Type | Required | Description | Default value |
+|---|---|---|---|---|
+| **chunk_id** | string | Yes | The chunk ID of a `crd_definition` or `openapi_spec` search result. The tree opens at this field, schema, or endpoint. | none |
+
+The following example calls the tool:
+
+```python
+show_schema(chunk_id="{CHUNK_ID}")
+```
+
+The server builds the document from its chunks in the index, so the tree has these limits:
+
+- Fields and endpoints appear in alphabetical order, not in the order of the source.
+- A CRD shows only the fields of `spec`, in the version of the chunk.
+- An OpenAPI document shows its endpoints and schemas. For its other parts, such as servers and security schemes, use `get_yaml_definition`.
+- An endpoint does not show parameters that the source declares for the whole path.
+- An object that OpenCrane split into several chunks shows only its type and its fields, without its description, its list of required fields, and its other keywords. The tree shows a note on such an object.
+- In a CRD, a field can appear at the wrong level when OpenCrane split it into several chunks. This happens only when the field is named `items` or has a dot in its name.
+- Two documents of the same kind and version on one page can appear as one. When the two documents have different content at the same path, the tool shows a warning, and the requested chunk keeps its own content.
+- An OpenAPI 2.0 (Swagger) document shows its endpoints, but not its schemas.
+
+The result also has the whole document in `structuredContent`, which can be large. The MCP Apps specification says that clients do not add `structuredContent` to the model context, but a client without MCP Apps can still do so.
+
 ### `get_metadata_schema`
 
 The `get_metadata_schema` tool returns [Chunk metadata schema](../opencrane/mcp/metadata-schema.md), the reference of the chunk metadata fields. The tool is available only when at least one other conditional tool is available. See [MCP tools](architecture.md#mcp-tools).

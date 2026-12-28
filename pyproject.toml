@@ -85,5 +85,5 @@ where = ["."]
 include = ["opencrane*"]
 
 [tool.setuptools.package-data]
-"opencrane.mcp" = ["metadata-schema.md"]
+"opencrane.mcp" = ["metadata-schema.md", "schema_viewer.html"]
 "opencrane._assets" = ["*.b64"]

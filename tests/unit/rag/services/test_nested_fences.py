@@ -2,6 +2,7 @@
 
 import pytest
 
+from opencrane.fences import inline_file
 from opencrane.rag.generate_llms_txt import _synthesize_entries_from_full
 from opencrane.rag.services.file_processor import FileProcessor
 from opencrane.rag.services.llms_index import IndexEntry, LlmsIndex, render_llms_txt
@@ -124,6 +125,36 @@ def test_hash_line_after_a_nested_fence_does_not_start_a_page(tmp_path):
         "yaml_content:d: |": "https://x.io/One",
         "prose:# Two": "https://x.io/Two",
     }
+
+
+@pytest.mark.parametrize("label", ["", "json"])
+def test_inlined_file_with_a_fenced_example_does_not_hide_the_text_after_it(chunk, tmp_path, label):
+    schema = f"title: X\ndescription: |\n  Example:\n\n  ```{label}\n  {{}}\n  ```\ntype: object"
+    (tmp_path / "schema.yaml").write_text(schema, encoding="utf-8")
+    inlined = inline_file("schema.yaml", tmp_path / "page.md", tmp_path, "project")
+
+    chunks = chunk(f"# T\n\n{inlined}\n## After\n\nSome prose here.\n\n- one\n")
+
+    assert chunks == [
+        ("yaml_content", schema),
+        ("prose", "## After\n\nSome prose here."),
+        ("list_item", "# T > After\none"),
+    ]
+
+
+@pytest.mark.parametrize("indent", ["    ", "\t"], ids=["4 spaces", "tab"])
+def test_details_block_that_starts_with_an_indented_fence_keeps_its_text(chunk, indent):
+    chunks = chunk(
+        "# T\n\n<details>\n<summary>Show</summary>\n\n"
+        f"{indent}```bash\n{indent}ls\n{indent}```\n\n"
+        "Then check the output.\n\n- one\n\n</details>\n"
+    )
+
+    assert chunks == [
+        ("code_snippet", "# T > Show\n\n```bash\nls\n```"),
+        ("prose", "Then check the output."),
+        ("list_item", "# T > Show\none"),
+    ]
 
 
 @pytest.mark.parametrize(

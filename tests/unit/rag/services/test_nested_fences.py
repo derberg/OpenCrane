@@ -2,8 +2,9 @@
 
 import pytest
 
+from opencrane.config import OpenCraneConfig
 from opencrane.fences import inline_file
-from opencrane.rag.generate_llms_txt import _synthesize_entries_from_full
+from opencrane.rag.generate_llms_txt import _synthesize_entries_from_full, process_fence_blocks
 from opencrane.rag.services.file_processor import FileProcessor
 from opencrane.rag.services.llms_index import IndexEntry, LlmsIndex, render_llms_txt
 from opencrane.rag.services.utils.markdown_structure import fence_roles
@@ -139,6 +140,21 @@ def test_inlined_file_with_a_fenced_example_does_not_hide_the_text_after_it(chun
         ("yaml_content", schema),
         ("prose", "## After\n\nSome prose here."),
         ("list_item", "# T > After\none"),
+    ]
+
+
+@pytest.mark.parametrize("fence", ["```", "````"])
+def test_file_inlined_from_a_longer_fence_does_not_hide_the_text_after_it(chunk, tmp_path, fence):
+    (tmp_path / "schema.yaml").write_text("a: 1\nb: 2\n", encoding="utf-8")
+    page = f"# T\n\n{fence}crd\nschema.yaml\n{fence}\n\n## After\n\nSome prose here.\n"
+
+    text = process_fence_blocks(
+        page, tmp_path / "page.md", tmp_path, "project", fence_types=OpenCraneConfig().fence_types
+    )
+
+    assert chunk(text) == [
+        ("yaml_content", "a: 1\nb: 2"),
+        ("prose", "## After\n\nSome prose here."),
     ]
 
 

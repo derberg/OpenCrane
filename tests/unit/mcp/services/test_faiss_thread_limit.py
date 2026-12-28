@@ -43,22 +43,23 @@ def test_other_platforms_keep_the_faiss_default(monkeypatch, fake_faiss):
     assert fake_faiss == []
 
 
-@pytest.mark.parametrize("db_path, calls", [("lite.db", 1), ("", 0)])
-def test_only_a_milvus_lite_connection_limits_faiss(monkeypatch, tmp_path, db_path, calls):
+@pytest.mark.parametrize("db_path, expected", [("lite.db", ["limit", "connect"]), ("", ["connect"])])
+def test_only_a_milvus_lite_connection_limits_faiss_before_it_connects(monkeypatch, tmp_path, db_path, expected):
     monkeypatch.setenv("MILVUS_DB_PATH", str(tmp_path / db_path) if db_path else "")
-    with patch.object(milvus_client, "MilvusClient"), \
-         patch.object(milvus_client, "_limit_faiss_threads") as limit:
+    calls = []
+    with patch.object(milvus_client, "MilvusClient", side_effect=lambda **_: calls.append("connect")), \
+         patch.object(milvus_client, "_limit_faiss_threads", side_effect=lambda: calls.append("limit")):
         milvus_client.MilvusService()
 
-    assert limit.call_count == calls
+    assert calls == expected
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="needs the macOS faiss wheel with its own libomp")
 def test_limit_reaches_threads_started_later():
     """Milvus Lite builds the index on its own thread, not on the one that connects."""
     code = (
-        "import sys, threading\n"
+        "import threading\n"
         "from opencrane.mcp.services import milvus_client\n"
-        "sys.platform = 'darwin'\n"
         "milvus_client._limit_faiss_threads()\n"
         "import faiss\n"
         "t = threading.Thread(target=lambda: print(faiss.omp_get_max_threads()))\n"

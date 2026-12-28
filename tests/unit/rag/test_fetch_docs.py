@@ -604,6 +604,34 @@ class TestFetchDocsGitHub:
             "branch": "main",
         }
 
+    def test_manual_sources_that_share_a_repo_are_all_fetched(self, tmp_path):
+        """Two manual sources with the same repository each get their own docs_path and directory."""
+        setup_sources_yaml(tmp_path, {
+            "tsr": {"url": "https://github.com/otherorg/tsr", "manual": True, "docs_path": "docs/tsr"},
+            "tsr-engine": {"url": "https://github.com/otherorg/tsr", "manual": True, "docs_path": "docs/engine",
+                           "tag": "v2.0.0"},
+        })
+        config = Config(
+            org_name="myorg",
+            mapping_file=tmp_path / ".opencrane" / "config.yaml",
+            target_dir=tmp_path / ".opencrane" / "sources",
+        )
+
+        repo_fetcher = MagicMock()
+        repo_fetcher.get_documentation_repos.return_value = []
+        repo_fetcher.get_manual_repo.side_effect = lambda org, name: make_repo(name)
+        repo_fetcher.get_repo_files.return_value = [MagicMock()]
+
+        run_main_github(tmp_path, config, repo_fetcher)
+
+        fetched = sorted((kwargs["docs_path"], kwargs["ref_config"])
+                         for _, kwargs in repo_fetcher.get_repo_files.call_args_list)
+        assert fetched == [("docs/engine", {"tag": "v2.0.0"}), ("docs/tsr", None)]
+
+        mapping = SourceMapping(tmp_path / ".opencrane" / "config.yaml")
+        assert mapping.get_source("tsr")["docs_path"] == "docs/tsr"
+        assert mapping.get_source("tsr-engine")["docs_path"] == "docs/engine"
+
     def test_manual_github_skips_self_reference(self, tmp_path, caplog):
         """A manual entry pointing at the current repo in our org is skipped."""
         setup_sources_yaml(tmp_path, {

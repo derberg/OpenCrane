@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.44.0](https://github.com/derberg/OpenCrane/compare/v0.43.0...v0.44.0) (2026-12-28)
+
+
+### Features
+
+* add an experimental schema viewer for CRD and OpenAPI documents ([#146](https://github.com/derberg/OpenCrane/issues/146)) ([5ed7b93](https://github.com/derberg/OpenCrane/commit/5ed7b937cc227539243d6813e2b4710bad1917bc))
+* find spec elements by name in search ([#148](https://github.com/derberg/OpenCrane/issues/148)) ([8c09b0a](https://github.com/derberg/OpenCrane/commit/8c09b0a3f71d6f2b390e48f4ce9de0a3cb055f0f))
+
 ## [0.43.0](https://github.com/derberg/OpenCrane/compare/v0.42.1...v0.43.0) (2026-12-28)
 
 

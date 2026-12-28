@@ -447,12 +447,12 @@ def process_fence_blocks(text: str, file_path: Path, project_dir: Path, project_
         return text
 
     def replace_block(match: re.Match[str]) -> str:
-        fence_type = match.group(1)
-        raw_content = match.group(2).strip()
+        fence_type = match.group(2)
+        raw_content = match.group(3).strip()
         return fence_types[fence_type].handler(raw_content, file_path, project_dir, project_name)
 
     fence_types_pattern = "|".join(re.escape(ft) for ft in fence_types.keys())
-    pattern = rf"```({fence_types_pattern})\s+([^`]+?)```"
+    pattern = rf"(?<!`)(`{{3,}})({fence_types_pattern})\s+([^`]+?)\1`*"
 
     text = re.sub(pattern, replace_block, text, flags=re.MULTILINE)
     return text

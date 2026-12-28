@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import sys
 from typing import List, Optional, Dict
 from pymilvus import MilvusClient, DataType
 from opencrane.shared.config import get_config
@@ -177,6 +178,34 @@ def milvus_lite_path() -> Optional[str]:
     return milvus_db_path or None
 
 
+def _limit_faiss_threads() -> None:
+    """Make faiss, which Milvus Lite builds its vector index with, use one thread on macOS.
+
+    The macOS wheels of torch and faiss each bundle their own libomp. The dynamic
+    linker binds some symbols of the faiss copy to the torch copy, so a faiss
+    worker thread that goes to sleep crashes the process with a segmentation fault.
+    With one thread, faiss starts no workers.
+
+    ``faiss.omp_set_num_threads`` is not enough: it applies only to the calling
+    thread, and Milvus Lite builds the index on a thread of its own. The OpenMP
+    runtime reads OMP_NUM_THREADS once, when it starts, so the variable is set
+    only around the first faiss call. torch keeps its own thread count.
+    """
+    if sys.platform != "darwin":
+        return
+    original = os.environ.get("OMP_NUM_THREADS")
+    os.environ["OMP_NUM_THREADS"] = "1"
+    try:
+        import faiss
+
+        faiss.omp_get_max_threads()
+    finally:
+        if original is None:
+            del os.environ["OMP_NUM_THREADS"]
+        else:
+            os.environ["OMP_NUM_THREADS"] = original
+
+
 class MilvusService:
     """Service for interacting with Milvus vector database."""
 
@@ -219,6 +248,7 @@ class MilvusService:
             kwargs = {"timeout": timeout} if timeout is not None else {}
             if not self.uri.startswith("http"):
                 kwargs["grpc_options"] = LITE_GRPC_OPTIONS
+                _limit_faiss_threads()
             self.client = MilvusClient(uri=self.uri, **kwargs)
             logger.info("Connected to Milvus successfully")
         except Exception as e:

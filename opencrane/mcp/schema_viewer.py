@@ -9,6 +9,7 @@ import importlib.resources
 import json
 import logging
 import os
+import re
 
 from mcp.server.apps import Apps
 from mcp.types import TextContent, Tool
@@ -25,7 +26,11 @@ SPLIT_KEY = "x-opencrane-split"
 
 _SUPPORTED_TYPES = ("crd_definition", "openapi_spec")
 
-INCOMPLETE_NOTE = "The source has too many schema chunks to read at once, so parts of this schema can be missing."
+INCOMPLETE_NOTE = "The index did not return every part of this schema, so some parts can be missing."
+MIXED_NOTE = (
+    "The index has more than one schema with this source and version and cannot tell them apart, "
+    "so the tree can mix their parts."
+)
 
 # The most rows that one Milvus query returns.
 _ROW_CAP = 16384
@@ -110,14 +115,18 @@ async def show_schema(arguments: dict) -> list:
         "chunk_type", chunk_type, limit=_ROW_CAP, source_names=[source] if source else None
     )
     key = _document_key(row)
-    rows = [r for r in map(s._with_metadata, found) if _document_key(r) == key]
-    view = build_view(row, rows)
-    view["incomplete"] = len(found) >= _ROW_CAP
+    others = [r for r in map(s._with_metadata, found) if _document_key(r) == key and r["chunk_id"] != chunk_id]
+    view = build_view(row, others)
+    view["incomplete"] = len(found) >= _ROW_CAP or all(r["chunk_id"] != chunk_id for r in found)
     return s.StructuredContent([TextContent(type="text", text=_outline(view))], view)
 
 
 def _document_key(row: dict) -> tuple:
-    """What the chunks of one document have in common."""
+    """What the chunks of one document have in common.
+
+    Two documents can still share a key, for example two OpenAPI documents of
+    one version on one page. ``build_view`` reports that case.
+    """
     meta = row["metadata"]
     return (
         row.get("source_name"),
@@ -129,35 +138,54 @@ def _document_key(row: dict) -> tuple:
     )
 
 
-def build_view(row: dict, rows: list[dict]) -> dict:
+def build_view(row: dict, others: list[dict]) -> dict:
     """The ``structuredContent`` that the page draws.
 
     Args:
         row: The requested chunk, with parsed ``metadata``.
-        rows: Every chunk of the same document, *row* included.
+        others: The other chunks of the same document.
     """
     crd = row["chunk_type"] == "crd_definition"
     path_of = _crd_path if crd else _openapi_path
-    document: dict = {}
+    parts = []
     skipped = 0
     # Milvus returns rows in no useful order, and the index does not record the
     # order of the fields.
-    for member in sorted(rows, key=lambda r: str(r["metadata"].get("breadcrumb_path"))):
+    for member in sorted([row, *others], key=lambda r: str(r["metadata"].get("breadcrumb_path"))):
         path = path_of(member["metadata"])
         try:
             content = json.loads(member["content"])
         except (json.JSONDecodeError, TypeError):
             path = None  # The index cut a chunk that is over the column size.
-        if not path:
+        if path:
+            parts.append((tuple(path), content, member is row))
+        else:
             skipped += 1
+
+    # When two documents have a chunk at one path, the requested chunk stays,
+    # or else the first one.
+    kept: dict[tuple, object] = {}
+    parents: set[tuple] = set()
+    mixed = False
+    for path, content, _ in sorted(parts, key=lambda part: not part[2]):
+        above = {path[:length] for length in range(1, len(path))}
+        if path in parents or above & kept.keys() or kept.get(path, content) != content:
+            mixed = True
             continue
-        _place(document, path, content)
+        kept[path] = content
+        parents |= above
+
+    document: dict = {}
+    for path, _, _ in parts:
+        if path in kept:
+            _place(document, path, kept[path], schema_start=0 if crd else 3)
 
     meta = row["metadata"]
     if crd:
         title, subtitle = meta.get("crd_kind", ""), meta.get("crd_api_version", "")
     else:
-        info = document.get("info") or {}
+        # The title of a mixed document can belong to the other document.
+        info = {} if mixed else document.get("info") or {}
         title = info.get("title") or "OpenAPI"
         subtitle = " · ".join(
             part for part in (str(info.get("version") or ""), f"OpenAPI {meta.get('openapi_version')}") if part
@@ -169,24 +197,30 @@ def build_view(row: dict, rows: list[dict]) -> dict:
         "source_url": meta.get("source_url") or "",
         "focus": path_of(meta) or [],
         "skipped": skipped,
+        "mixed": mixed,
         "document": document,
     }
 
 
 def _crd_path(meta: dict) -> list[str] | None:
     """``spec.pools.items.name`` as the path of that field in the JSON Schema."""
-    tokens = str(meta.get("crd_property_path") or "").split(".")
-    if tokens == [""]:
+    dotted = str(meta.get("crd_property_path") or "")
+    if not dotted:
         return None
+    # A field name can contain dots. The breadcrumb is the parent plus the name,
+    # except for a direct field of spec.
+    breadcrumb, parent = str(meta.get("breadcrumb_path") or ""), f"{meta.get('logical_parent')}."
+    name = breadcrumb.removeprefix(parent) if breadcrumb.startswith(parent) else dotted.removeprefix("spec.")
     path: list[str] = []
-    for index, token in enumerate(tokens):
-        # The walker writes "items" for the entries of an array, never as the
-        # last token. A field named "items" that was split reads the same.
-        if token == "items" and 0 < index < len(tokens) - 1:
+    for index, token in enumerate(dotted.removesuffix(f".{name}").split(".")):
+        # The walker writes "items" for the entries of an array. A field named
+        # "items" that was split reads the same, except directly under spec,
+        # which is never an array.
+        if token == "items" and index > 1:
             path.append("items")
         else:
             path += ["properties", token]
-    return path
+    return [*path, "properties", name]
 
 
 def _openapi_path(meta: dict) -> list[str] | None:
@@ -199,24 +233,37 @@ def _openapi_path(meta: dict) -> list[str] | None:
     if not breadcrumb.startswith("components."):
         return [breadcrumb] if breadcrumb else None
     kind = meta.get("component_type")
-    # A component name can contain dots, so take it from the metadata.
+    # Names can contain dots, so take them from the metadata.
     name = meta.get("schema_name") or breadcrumb.removeprefix(f"components.{kind}.")
     path = ["components", kind, name]
-    rest = breadcrumb.removeprefix(".".join(path)).lstrip(".")
-    return path + (rest.split(".") if rest else [])
+    field = meta.get("property_name")
+    if not field:
+        return path
+    # What is left is "properties", or for example "properties.address.properties".
+    rest = breadcrumb.removeprefix(".".join(path) + ".").removesuffix(f".{field}")
+    for part in re.split(r"(?:^|\.)((?:items\.)?properties)(?:\.|$)", rest):
+        path += part.split(".") if part in ("properties", "items.properties") else [part] if part else []
+    return [*path, field]
 
 
-def _place(document: dict, path: list[str], content) -> None:
-    """Put *content* at *path*, and mark the schemas above it that have no own chunk."""
+def _place(document: dict, path: tuple, content, schema_start: int) -> None:
+    """Put *content* at *path*, and mark the schemas above it that have no own chunk.
+
+    JSON Schema keywords start at the index *schema_start* of *path*. Before
+    it, "items" and "properties" are names.
+    """
+    keywords, index = set(), schema_start
+    while index < len(path):
+        keywords.add(index)
+        index += 2 if path[index] == "properties" else 1
+
     node = document
-    for index, key in enumerate(path[:-1]):
-        node = node.setdefault(key, {})
-        following = path[index + 1]
-        # Under "properties", the next key is a field name, even when it reads "items".
-        if key != "properties" or index and path[index - 1] == "properties":
-            if following in ("properties", "items"):
-                node.setdefault(SPLIT_KEY, True)
-                node.setdefault("type", "object" if following == "properties" else "array")
+    for index, step in enumerate(path[:-1]):
+        # The root of a CRD is no field, so it gets no mark.
+        if index and index in keywords:
+            node.setdefault(SPLIT_KEY, True)
+            node.setdefault("type", "object" if step == "properties" else "array")
+        node = node.setdefault(step, {})
     node[path[-1]] = content
 
 
@@ -248,7 +295,9 @@ def _outline(view: dict) -> str:
     if len(entries) > _OUTLINE_ENTRIES:
         lines.append(f"- and {len(entries) - _OUTLINE_ENTRIES} more")
     if view["skipped"]:
-        lines.append(f"\n{view['skipped']} parts of the schema could not be read from the index.")
+        lines.append(f"\nParts of the schema that could not be read from the index: {view['skipped']}.")
     if view["incomplete"]:
         lines.append(f"\n{INCOMPLETE_NOTE}")
+    if view["mixed"]:
+        lines.append(f"\n{MIXED_NOTE}")
     return "\n".join(lines)

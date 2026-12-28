@@ -163,17 +163,100 @@ async def test_only_chunks_of_the_same_document_are_used():
     chunk = _id(rows, crd_property_path="spec.replicas", crd_version="v2")
     with patch.object(sv, "build_view", wraps=sv.build_view) as build:
         await _show(rows, chunk)
-    used = [r["metadata"] | {"source": r["source_name"]} for r in build.call_args.args[1]]
+    used = [r["metadata"] | {"source": r["source_name"]} for r in [build.call_args.args[0], *build.call_args.args[1]]]
     assert {(m["crd_kind"], m["crd_version"], m["source"]) for m in used} == {("Route", "v2", "docs")}
 
 
-@pytest.mark.parametrize("name", ["items", "properties"])
-def test_a_crd_field_can_be_named_like_a_schema_keyword(name):
-    path = sv._crd_path({"crd_property_path": f"spec.{name}"})
-    assert path == ["properties", "spec", "properties", name]
-    document = {}
-    sv._place(document, path, {"type": "string"})
-    assert document["properties"]["spec"]["properties"] == {name: {"type": "string"}}
+FIELD_NAMES = ["items", "properties", "odata.nextLink", "a.items.b"]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("name", FIELD_NAMES)
+@pytest.mark.parametrize("nested", [False, True])
+async def test_crd_field_names_stay_whole(name, nested):
+    fields = {name: _long("x"), "other": _long("y")}
+    crd = _crd()
+    schema = crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]
+    schema["properties"] = {"config": {"type": "object", "properties": fields}} if nested else fields
+    rows = _rows(K8sCRDTreeWalker(crd, URL).walk())
+    spec = (await _show(rows, rows[0]["chunk_id"])).structured["document"]["properties"]["spec"]
+    assert (spec["properties"]["config"] if nested else spec)["properties"] == fields
+
+
+@pytest.mark.anyio
+async def test_a_split_array_named_items_directly_under_spec():
+    crd = _crd()
+    schema = crd["spec"]["versions"][0]["schema"]["openAPIV3Schema"]["properties"]["spec"]
+    schema["properties"] = {"items": schema["properties"]["rules"]}
+    rows = _rows(K8sCRDTreeWalker(crd, URL).walk())
+    spec = (await _show(rows, rows[0]["chunk_id"])).structured["document"]["properties"]["spec"]
+    assert spec["type"] == "object"
+    assert set(spec["properties"]["items"]["items"]["properties"]) == {"a", "b"}
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("schema_name", ["Item", "items", "properties", "com.shop.Item"])
+@pytest.mark.parametrize("name", FIELD_NAMES)
+async def test_openapi_names_stay_whole(schema_name, name):
+    fields = {name: _long("x"), "other": _long("y")}
+    deep = {
+        "in.object": {"type": "object", "properties": fields},
+        "in.array": {"type": "array", "items": {"type": "object", "properties": fields}},
+        "properties": {"type": "object", "properties": fields},
+    }
+    spec = OPENAPI | {"components": {"schemas": {
+        schema_name: {"type": "object", "properties": deep},
+        "List": {"type": "array", "items": {"type": "object", "properties": fields}},
+    }}}
+    rows = _rows(OpenAPITreeWalker(spec, URL).walk())
+    schemas = (await _show(rows, rows[0]["chunk_id"])).structured["document"]["components"]["schemas"]
+    assert set(schemas) == {schema_name, "List"}
+    assert schemas["List"]["type"] == "array"
+    assert schemas["List"]["items"]["properties"] == fields
+    shown = schemas[schema_name]["properties"]
+    assert set(shown) == set(deep)
+    assert shown["in.object"]["properties"] == shown["properties"]["properties"] == fields
+    assert shown["in.array"]["items"]["properties"] == fields
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("requested", ["Billing", "Users"])
+async def test_two_documents_that_the_index_cannot_tell_apart_are_reported(requested):
+    def spec(title, order):
+        return {
+            "openapi": "3.0.1",
+            "info": {"title": title, "version": "1"},
+            "paths": {"/health": {"get": {"summary": title}}},
+            "components": {"schemas": {"Order": order, "Same": {"type": "string"}}},
+        }
+
+    whole = {"type": "object", "properties": {"id": {"type": "string"}}}
+    split = {"type": "object", "properties": {"e": _long("e"), "f": _long("f")}}
+    rows = {
+        "Billing": _rows(OpenAPITreeWalker(spec("Billing", whole), URL).walk()),
+        "Users": _rows(OpenAPITreeWalker(spec("Users", split), URL).walk()),
+    }
+    both = rows["Billing"] + rows["Users"]
+    result = await _show(both, _id(rows[requested], endpoint_path="/health"))
+    view = result.structured
+    assert view["mixed"] is True and sv.MIXED_NOTE in result[0].text
+    assert view["document"]["paths"]["/health"]["get"] == {"summary": requested}
+    assert view["title"] == "OpenAPI"
+
+    field = _id(rows["Users"], property_name="e")
+    order = (await _show(both, field)).structured["document"]["components"]["schemas"]["Order"]
+    assert order["properties"] == split["properties"]
+    alone = await _show(rows[requested], rows[requested][0]["chunk_id"])
+    assert alone.structured["mixed"] is False and sv.MIXED_NOTE not in alone[0].text
+
+
+@pytest.mark.anyio
+async def test_a_query_that_misses_the_requested_chunk_is_reported():
+    rows = _crd_rows()
+    with patch.object(FakeMilvus, "query_by_field", return_value=[]):
+        result = await _show(rows, _id(rows, crd_property_path="spec.replicas"))
+    assert result.structured["incomplete"] is True
+    assert set(result.structured["document"]["properties"]["spec"]["properties"]) == {"replicas"}
 
 
 @pytest.mark.anyio
@@ -217,7 +300,7 @@ async def test_unreadable_chunks_are_counted():
     )
     result = await _show(rows, chunk)
     assert result.structured["skipped"] == 2
-    assert "2 parts of the schema could not be read" in result[0].text
+    assert "could not be read from the index: 2." in result[0].text
     assert "config" not in result.structured["document"]["properties"]["spec"]["properties"]
 
 

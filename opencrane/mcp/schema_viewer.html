@@ -277,7 +277,8 @@ function mediaRow(name, content, extra) {
   if (isObject(first) && first.schema) {
     const schema = extra ? { ...resolve(first.schema).schema, description: extra } : first.schema;
     const row = schemaRow({ name, schema }, []);
-    row.querySelector(".type").textContent = [typeOf(first.schema), type].filter(Boolean).join(" · ");
+    const more = media.length > 1 ? `other media types: ${media.length - 1}` : "";
+    row.querySelector(".type").textContent = [typeOf(first.schema), type, more].filter(Boolean).join(" · ");
     return row;
   }
   return expandable([el("span", "name", name), extra ? el("span", "type", extra) : ""]);
@@ -422,8 +423,9 @@ function showResult(result) {
   });
   const head = el("header", "",
     el("div", "title", el("h1", "", view.title), el("span", "subtitle", view.subtitle), actions), input);
-  if (view.skipped) head.append(el("div", "subtitle", `${view.skipped} parts of this schema could not be read from the index.`));
-  if (view.incomplete) head.append(el("div", "subtitle", "The source has too many schema chunks to read at once, so parts of this schema can be missing."));
+  if (view.skipped) head.append(el("div", "subtitle", `Parts of this schema that could not be read from the index: ${view.skipped}.`));
+  if (view.incomplete) head.append(el("div", "subtitle", "The index did not return every part of this schema, so some parts can be missing."));
+  if (view.mixed) head.append(el("div", "subtitle", "The index has more than one schema with this source and version and cannot tell them apart, so the tree can mix their parts."));
   document.getElementById("app").replaceChildren(head, main);
   drawTree(main, view.focus);
   const target = main.querySelector(".focus");

@@ -429,6 +429,7 @@ The server always exposes the `search_docs` and `health` tools. The following to
 - `get_yaml_definition`
 - `get_section`
 - `get_metadata_schema`
+- `show_schema`, which also needs `SCHEMA_VIEWER=true`
 
 For the condition behind each tool, see [MCP tools](docs/architecture.md#mcp-tools). For the parameters, see [the MCP tools reference](docs/vector-search.md#mcp-tools).
 

@@ -282,6 +282,13 @@ async def test_openapi_is_put_together_from_its_chunks():
 
 
 @pytest.mark.anyio
+async def test_a_summary_that_yaml_reads_as_a_number():
+    spec = OPENAPI | {"paths": {"/missing": {"get": {"summary": 404}}}}
+    rows = _rows(OpenAPITreeWalker(spec, URL).walk())
+    assert "- GET /missing 404" in (await _show(rows, rows[0]["chunk_id"]))[0].text
+
+
+@pytest.mark.anyio
 async def test_openapi_without_an_info_chunk_still_has_a_title():
     rows = [r for r in _openapi_rows() if json.loads(r["metadata_json"])["breadcrumb_path"] != "info"]
     view = (await _show(rows, rows[0]["chunk_id"])).structured

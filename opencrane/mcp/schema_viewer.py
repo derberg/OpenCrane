@@ -280,7 +280,7 @@ def _outline(view: dict) -> str:
     else:
         label = "Endpoints"
         entries = [
-            " ".join(filter(None, [method.upper(), path, operation.get("summary", "")]))
+            " ".join(filter(None, [method.upper(), path, str(operation.get("summary") or "")]))
             for path, methods in document.get("paths", {}).items()
             for method, operation in methods.items()
         ]

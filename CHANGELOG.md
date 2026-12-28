@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.43.0](https://github.com/derberg/OpenCrane/compare/v0.42.1...v0.43.0) (2026-12-28)
+
+
+### Features
+
+* add built-in AsyncAPI support ([#139](https://github.com/derberg/OpenCrane/issues/139)) ([e9e30fb](https://github.com/derberg/OpenCrane/commit/e9e30fb8007c5fac269068705947196c17bdb2ae))
+
+
+### Bug Fixes
+
+* keep the text of pages that start with front matter ([#145](https://github.com/derberg/OpenCrane/issues/145)) ([f64004d](https://github.com/derberg/OpenCrane/commit/f64004d9ebaa50542ae0df6d5e5b8bb4606e3006))
+* keep YAML blocks whole when they contain an indented code fence ([#140](https://github.com/derberg/OpenCrane/issues/140)) ([6b4b170](https://github.com/derberg/OpenCrane/commit/6b4b170495d15d790a8d744d2691c8a0fd16316a))
+
 ## [0.42.1](https://github.com/derberg/OpenCrane/compare/v0.42.0...v0.42.1) (2026-12-28)
 
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.42.1](https://github.com/derberg/OpenCrane/compare/v0.42.0...v0.42.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* stop the macOS crash when Milvus Lite builds an index ([#141](https://github.com/derberg/OpenCrane/issues/141)) ([ecd0359](https://github.com/derberg/OpenCrane/commit/ecd0359a75d173b16ef1219b3374d48fd39de6bd))
+
 ## [0.42.0](https://github.com/derberg/OpenCrane/compare/v0.41.0...v0.42.0) (2026-12-24)
 
 

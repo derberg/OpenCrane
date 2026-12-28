@@ -200,6 +200,7 @@ The chunker splits AsyncAPI 2.x and 3.x specifications (`chunk_type: "asyncapi_s
 | Element | Result |
 |---|---|
 | `info`, and the top-level `tags` of AsyncAPI 2.x | One chunk for each element |
+| Other top-level fields, such as `id`, `defaultContentType`, and the `externalDocs` of AsyncAPI 2.x | One `root` chunk with all of them |
 | `servers` | One chunk for each server |
 | `channels` in AsyncAPI 2.x | One chunk for each `publish` or `subscribe` operation, and one chunk for the other fields of the channel |
 | `channels` in AsyncAPI 3.x | One chunk for each channel, with its messages |
@@ -506,7 +507,7 @@ class Config(OpenCraneConfig):
     ]
 ```
 
-The built-in AsyncAPI walker is an exception to the list order. When your walker also accepts an AsyncAPI document, your walker processes it, even when yours is later in the list. A project with its own AsyncAPI walker therefore keeps its chunks. The exception does not cover a block whose opening fence has text after the language, such as a title. The code strategy sends that block to the built-in walker. To have your walker process the block, remove that text. Search results show these chunks as YAML with location comments, and `get_yaml_definition` returns them. To use the built-in walker instead, remove yours from the list.
+The built-in AsyncAPI walker is an exception to the list order. When your walker also accepts an AsyncAPI document, your walker processes it, even when yours is later in the list. A project with its own AsyncAPI walker therefore keeps its chunks. The exception does not cover a block that the code strategy handles, because that strategy uses only the built-in tree walkers. This can happen in a small file without an `llms.txt` index, when the opening fence of the block has text after the language, such as a title. To have your walker process the block, remove that text. Search results show these chunks as YAML with location comments, and `get_yaml_definition` returns them. To use the built-in walker instead, remove yours from the list.
 
 ### 3. (Optional) Document the chunk type in OpenCrane
 

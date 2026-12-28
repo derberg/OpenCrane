@@ -77,12 +77,12 @@ The following table lists the metadata fields of `asyncapi_spec` chunks. A proje
 | Field | Type | Description | Example |
 |---|---|---|---|
 | `asyncapi_version` | string | Value of the `asyncapi` field. Use it to tell AsyncAPI versions apart. | `"2.6.0"`, `"3.0.0"` |
-| `asyncapi_element` | string, enum | Top-level element type: `"info"`, `"tags"`, `"servers"`, `"channels"`, `"operations"`, or `"components"`. An AsyncAPI 2.x operation is part of its channel, so its value is `"channels"`. Use it to filter chunks by element type. | `"channels"` |
+| `asyncapi_element` | string, enum | Top-level element type: `"root"`, `"info"`, `"tags"`, `"servers"`, `"channels"`, `"operations"`, or `"components"`. The `"root"` chunk has the other top-level fields, such as `id` and `defaultContentType`. An AsyncAPI 2.x operation is part of its channel, so its value is `"channels"`. Use it to filter chunks by element type. | `"channels"` |
 | `server_name` | string, optional | Server name. Only chunks of the top-level `servers` have it. | `"production"` |
 | `server_url` | string, optional | Server URL in AsyncAPI 2.x. Server host and path name in AsyncAPI 3.x. Only chunks of the top-level `servers` have it. | `"broker.example.com:9092"` |
 | `server_protocol` | string, optional | Server protocol. Only chunks of the top-level `servers` have it. | `"kafka"` |
 | `channel_name` | string, optional | Key of the channel under `channels`. Only channel and operation chunks have it. | `"userSignedUp"` |
-| `channel_address` | string, optional | Address of the channel, such as a topic name. In AsyncAPI 2.x, it equals `channel_name`. In AsyncAPI 3.x, it is the `address` field of the channel. Only channel and operation chunks have it. | `"user.signedup"` |
+| `channel_address` | string, optional | Address of the channel, such as a topic name. In AsyncAPI 2.x, it equals `channel_name`. In AsyncAPI 3.x, it is the `address` field of the channel, or of the channel under `components.channels` that it references. Only channel and operation chunks have it. | `"user.signedup"` |
 | `operation_id` | string, optional | Operation identifier: the `operationId` field in AsyncAPI 2.x, or the key under `operations` in AsyncAPI 3.x. Only operation chunks have it. | `"onUserSignUp"` |
 | `operation_action` | string, optional | Operation type: `"publish"` or `"subscribe"` in AsyncAPI 2.x, and `"send"` or `"receive"` in AsyncAPI 3.x. Only operation chunks have it. | `"send"` |
 | `component_type` | string, optional | Key of the component group under `components`, such as `"schemas"`, `"messages"`, or `"securitySchemes"`. Only component chunks have it. | `"messages"` |

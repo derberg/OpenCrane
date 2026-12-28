@@ -21,6 +21,7 @@ from mcp.server import Server
 from mcp.server.caching import CacheHint
 from mcp.types import INTERNAL_ERROR, CallToolResult, ListToolsResult, TextContent, Tool, ToolAnnotations
 from mcp.server.stdio import stdio_server
+from opencrane.mcp import schema_viewer
 from opencrane.mcp.services.embeddings import EmbeddingService, encode_query
 from opencrane.mcp.services.embedding_settings import (
     EmbeddingSettings,
@@ -1086,7 +1087,8 @@ def load_extra_tools() -> dict:
     """
     from opencrane.mcp.extra_tools import bind_handler, load_extra_tools as _load
 
-    tools, context = _load(BUILTIN_TOOL_NAMES)
+    reserved = BUILTIN_TOOL_NAMES | {schema_viewer.TOOL_NAME} if schema_viewer.enabled() else BUILTIN_TOOL_NAMES
+    tools, context = _load(reserved)
     return {name: (tool, bind_handler(tool, context)) for name, tool in tools.items()}
 
 
@@ -1200,6 +1202,9 @@ async def list_tools() -> list[Tool]:
             input_schema=GET_METADATA_SCHEMA_TOOL_SCHEMA,
         ))
 
+    if schema_viewer.available():
+        tools.append(schema_viewer.tool())
+
     for tool, _handler in _extra_tools.values():
         tools.append(Tool(
             name=tool.name,
@@ -1226,6 +1231,8 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
         "get_table_members": get_table_members,
         "get_section": get_section,
     }
+    if schema_viewer.enabled():
+        _TOOL_HANDLERS[schema_viewer.TOOL_NAME] = schema_viewer.show_schema
 
     handler = _TOOL_HANDLERS.get(name)
     if handler is None and name in _extra_tools:
@@ -2806,8 +2813,8 @@ def _add_stdio_skills() -> None:
         logger.error(
             f"Serving no project skills, because config.yaml cannot be parsed: {exc.__cause__}"
         )
-        return
-    add_skills(app, skills)
+        skills = []
+    add_skills(app, skills, schema_viewer.extensions())
 
 
 async def main():

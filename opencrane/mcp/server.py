@@ -1667,8 +1667,10 @@ async def _search_documentation_impl(
                 if token_count is not None:
                     result_text += f"Token Count: {token_count}\n"
 
-                # Add metadata section only for non-YAML chunks (YAML chunks already have breadcrumbs in content)
-                if metadata and chunk_type not in _YAML_CHUNK_TYPES:
+                # Add metadata section only for non-YAML chunks (YAML chunks already have breadcrumbs in content).
+                # asyncapi_spec keeps it: a project walker can emit that type with a section
+                # anchor, which the YAML comments do not show.
+                if metadata and (chunk_type not in _YAML_CHUNK_TYPES or chunk_type == "asyncapi_spec"):
                     result_text += f"Metadata:\n"
                     if metadata.get("breadcrumb_path"):
                         result_text += f"  Location: {metadata['breadcrumb_path']}\n"

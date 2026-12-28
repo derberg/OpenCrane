@@ -265,7 +265,7 @@ The MCP server uses the metadata fields in the following ways:
 
 | Feature | Use of the metadata |
 |---|---|
-| Search tool | Shows `breadcrumb_path` and `section_anchor` with each result. For CRD, OpenAPI, AsyncAPI, and JSON Schema results, it adds `breadcrumb_path` and `logical_parent` as comments to the content instead. |
+| Search tool | Shows `breadcrumb_path` and `section_anchor` with each result. For CRD, OpenAPI, and JSON Schema results, it adds `breadcrumb_path` and `logical_parent` as comments to the content instead. AsyncAPI results have both. |
 | YAML definition tool | Adds `breadcrumb_path` and `logical_parent` as location comments. It also lists up to five `neighbor_chunks` IDs, so you can fetch them. |
 | Section tool | Finds a prose section by `chunk_id` or `clause_id`, and uses `parent_chunk_id` and `position` to return it with its sub-sections. It uses the `parent_chunk_id` and `doc_order` of `list_item`, `table_row`, `code_snippet`, and `yaml_content` chunks to add the lists, tables, code blocks, and YAML blocks of the section in the order of the page. |
 

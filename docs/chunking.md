@@ -374,7 +374,7 @@ A heading inside a content block counts for the block only. The sections after t
 
 To add support for a new YAML-based specification, such as Arazzo, complete the steps in this section. Only the optional step 3 changes the OpenCrane package itself.
 
-The walker runs on every YAML document that `YamlChunkingStrategy` handles. The first walker in `yaml_tree_walkers` whose `can_handle` returns `True` processes the document.
+The walker runs on every YAML document that `YamlChunkingStrategy` handles. The first walker in `yaml_tree_walkers` whose `can_handle` returns `True` processes the document. The built-in AsyncAPI walker is an exception, as [Register the walker](#2-register-the-walker) describes.
 
 ### 1. Create a tree walker class
 
@@ -506,7 +506,7 @@ class Config(OpenCraneConfig):
     ]
 ```
 
-The built-in AsyncAPI walker is an exception to the list order. When your walker also accepts an AsyncAPI document, your walker processes it, even when yours is later in the list. A project with its own AsyncAPI walker therefore keeps its chunks. To use the built-in walker instead, remove yours from the list.
+The built-in AsyncAPI walker is an exception to the list order. When your walker also accepts an AsyncAPI document, your walker processes it, even when yours is later in the list. A project with its own AsyncAPI walker therefore keeps its chunks. Search results show these chunks as YAML with location comments, and `get_yaml_definition` returns them. To use the built-in walker instead, remove yours from the list.
 
 ### 3. (Optional) Document the chunk type in OpenCrane
 

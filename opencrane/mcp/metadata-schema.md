@@ -8,11 +8,11 @@ The following table lists the metadata fields that can appear on every chunk typ
 
 | Field | Type | Description | Example |
 |---|---|---|---|
-| `source_url` | string, optional | Link to the documentation page that the chunk came from, without an in-page anchor. Use it to link RAG responses to the source page. A CustomResourceDefinition (CRD), OpenAPI, or JSON Schema chunk without a page URL holds the path of the source file instead. | `"https://docs.example.com/config"` |
+| `source_url` | string, optional | Link to the documentation page that the chunk came from, without an in-page anchor. Use it to link RAG responses to the source page. A CustomResourceDefinition (CRD), OpenAPI, AsyncAPI, or JSON Schema chunk without a page URL holds the path of the source file instead. | `"https://docs.example.com/config"` |
 | `section_anchor` | string, optional | In-page anchor of the section that the chunk came from. Only chunks with a `source_url` have it. A prose chunk takes it from the first heading of level two or deeper in its content. A list item or table row chunk takes it from the last segment of its `breadcrumb_path`, when the breadcrumb has two or more segments. | `"prerequisites"` |
-| `original_format` | string, optional | Original format of the content. Only CRD, OpenAPI, and JSON Schema chunks have it. Use it to convert the content back to that format, for example from a dictionary to YAML. | `"yaml"` |
-| `schema_type` | string, enum, optional | Schema category of YAML content: `"k8s_crd"`, `"openapi"`, or `"json_schema"`. Only CRD, OpenAPI, and JSON Schema chunks have it. | `"openapi"` |
-| `original_yaml_file` | string, optional | Path of the YAML file that the content came from. Only CRD, OpenAPI, and JSON Schema chunks can have it. The OpenCrane pipeline never sets it. A chunk has it only when your own code creates a tree walker with the `original_yaml_file` argument. | `"crds/smc.yaml"` |
+| `original_format` | string, optional | Original format of the content. Only CRD, OpenAPI, AsyncAPI, and JSON Schema chunks have it. Use it to convert the content back to that format, for example from a dictionary to YAML. | `"yaml"` |
+| `schema_type` | string, enum, optional | Schema category of YAML content: `"k8s_crd"`, `"openapi"`, `"asyncapi"`, or `"json_schema"`. Only CRD, OpenAPI, AsyncAPI, and JSON Schema chunks have it. | `"openapi"` |
+| `original_yaml_file` | string, optional | Path of the YAML file that the content came from. Only CRD, OpenAPI, AsyncAPI, and JSON Schema chunks can have it. The OpenCrane pipeline never sets it. A chunk has it only when your own code creates a tree walker with the `original_yaml_file` argument. | `"crds/smc.yaml"` |
 | `root_identity` | object, optional | Identity of a Kubernetes resource: its `apiVersion`, `kind`, `name`, and `namespace`. Only `yaml_content` chunks of a YAML document with `apiVersion`, `kind`, and `metadata.name` have it. | `{"apiVersion": "v1", "kind": "ConfigMap", "name": "app-config", "namespace": null}` |
 | `details_summary` | string, optional | Title of the `<details>` block that the chunk came from, taken from its `<summary>`. The title is also a heading at the top of the chunk content. Use it to find everything inside one collapsible section. | `"Advanced options"` |
 
@@ -26,8 +26,8 @@ The following fields describe where a chunk sits in a page or in a YAML tree:
 
 | Field | Type | Description | Example |
 |---|---|---|---|
-| `breadcrumb_path` | string, optional | Location of the chunk. Prose chunks use `page title > section`, where the section is the first heading of level two or deeper in the chunk. A prose chunk without such a heading gets only the page title. A prose chunk whose page is not in the `llms.txt` index gets no breadcrumb. List item and table row chunks use the headings that they sit under on the page, joined by ` > `. CRD, OpenAPI, and JSON Schema chunks use a dot-separated path with array indices. Code snippet and generic YAML chunks use the headings above the block, joined by ` > `, and have no breadcrumb when no heading comes before the block. | Prose: `"Setup Guide > Prerequisites"`<br>CRD: `"spec.versions[0].schema.openAPIV3Schema.properties.spec.replicas"`<br>OpenAPI: `"paths./users/{id}.get"`, `"servers[0]"`<br>JSON Schema: `"properties.config.properties.database"` |
-| `logical_parent` | string | Dot-separated path of the parent node. It does not always equal `breadcrumb_path` without its final segment. A top-level CRD property keeps the trailing `properties` segment. The parent is `"root"` for the OpenAPI `info`, `security`, and `tags` chunks, and for the JSON Schema root chunk and top-level properties. It is `"servers"` for OpenAPI server chunks, and `"$defs"` or `"definitions"` for JSON Schema definitions. Use it to find sibling chunks and to build a tree view. | For `spec.replicas`: `"spec.versions[0].schema.openAPIV3Schema.properties.spec.properties"`<br>For `paths./users.get`: `"paths./users"` |
+| `breadcrumb_path` | string, optional | Location of the chunk. Prose chunks use `page title > section`, where the section is the first heading of level two or deeper in the chunk. A prose chunk without such a heading gets only the page title. A prose chunk whose page is not in the `llms.txt` index gets no breadcrumb. List item and table row chunks use the headings that they sit under on the page, joined by ` > `. CRD, OpenAPI, AsyncAPI, and JSON Schema chunks use a dot-separated path with array indices. Code snippet and generic YAML chunks use the headings above the block, joined by ` > `, and have no breadcrumb when no heading comes before the block. | Prose: `"Setup Guide > Prerequisites"`<br>CRD: `"spec.versions[0].schema.openAPIV3Schema.properties.spec.replicas"`<br>OpenAPI: `"paths./users/{id}.get"`, `"servers[0]"`<br>AsyncAPI: `"channels.userSignedUp"`<br>JSON Schema: `"properties.config.properties.database"` |
+| `logical_parent` | string | Dot-separated path of the parent node. It does not always equal `breadcrumb_path` without its final segment. A top-level CRD property keeps the trailing `properties` segment. The parent is `"root"` for the OpenAPI `info`, `security`, and `tags` chunks, for the AsyncAPI `root`, `info`, and `tags` chunks, and for the JSON Schema root chunk and top-level properties. It is `"servers"` for OpenAPI and AsyncAPI server chunks, and `"$defs"` or `"definitions"` for JSON Schema definitions. Use it to find sibling chunks and to build a tree view. | For `spec.replicas`: `"spec.versions[0].schema.openAPIV3Schema.properties.spec.properties"`<br>For `paths./users.get`: `"paths./users"` |
 | `neighbor_chunks` | array of chunk IDs | The `chunk_id` values of the chunks that share the same `logical_parent`. An empty array means that the chunk is the only child of its parent. Use it to fetch related properties for more context. | For `spec.replicas`, the ID of the `spec.image` chunk |
 
 ### Code snippet metadata
@@ -69,6 +69,28 @@ The following table lists the metadata fields of `openapi_spec` chunks:
 | `security_scheme_name` | string, optional | Security scheme name. Only security scheme component chunks have it. | `"ApiKeyAuth"` |
 | `property_name` | string, optional | Property name. Only chunks of recursively split schema properties have it. | `"email"`, `"profile"`, `"settings"` |
 | `property_path` | string, optional | Dot-separated path within the schema. Only chunks of recursively split schema properties have it. | `"User.profile.address"`, `"Order.items.quantity"` |
+
+## AsyncAPI-Specific Metadata
+
+The following table lists the metadata fields of `asyncapi_spec` chunks. A project can also set this chunk type in its own tree walker. That walker then defines the fields.
+
+| Field | Type | Description | Example |
+|---|---|---|---|
+| `asyncapi_version` | string | Value of the `asyncapi` field. Use it to tell AsyncAPI versions apart. | `"2.6.0"`, `"3.0.0"` |
+| `asyncapi_element` | string, enum | Top-level element type: `"root"`, `"info"`, `"tags"`, `"servers"`, `"channels"`, `"operations"`, or `"components"`. The `"root"` chunk has the other top-level fields, such as `id` and `defaultContentType`. An AsyncAPI 2.x operation is part of its channel, so its value is `"channels"`. Use it to filter chunks by element type. | `"channels"` |
+| `server_name` | string, optional | Server name. Only chunks of the top-level `servers` have it. | `"production"` |
+| `server_url` | string, optional | Server URL in AsyncAPI 2.x. Server host and path name in AsyncAPI 3.x. Only chunks of the top-level `servers` have it. | `"broker.example.com:9092"` |
+| `server_protocol` | string, optional | Server protocol. Only chunks of the top-level `servers` have it. | `"kafka"` |
+| `channel_name` | string, optional | Key of the channel under `channels`. Only channel and operation chunks have it. | `"userSignedUp"` |
+| `channel_address` | string, optional | Address of the channel, such as a topic name. In AsyncAPI 2.x, it equals `channel_name`. In AsyncAPI 3.x, it is the `address` field of the channel, or of the channel under `components.channels` that it references. Only channel and operation chunks have it. | `"user.signedup"` |
+| `operation_id` | string, optional | Operation identifier: the `operationId` field in AsyncAPI 2.x, or the key under `operations` in AsyncAPI 3.x. Only operation chunks have it. | `"onUserSignUp"` |
+| `operation_action` | string, optional | Operation type: `"publish"` or `"subscribe"` in AsyncAPI 2.x, and `"send"` or `"receive"` in AsyncAPI 3.x. Only operation chunks have it. | `"send"` |
+| `component_type` | string, optional | Key of the component group under `components`, such as `"schemas"`, `"messages"`, or `"securitySchemes"`. Only component chunks have it. | `"messages"` |
+| `schema_name` | string, optional | Schema name. Only schema component chunks have it, including the chunks of a split schema. Use it to resolve `$ref` links. | `"UserSignedUpPayload"` |
+| `message_name` | string, optional | Message name. Only message component chunks have it. | `"UserSignedUp"` |
+| `security_scheme_name` | string, optional | Security scheme name. Only security scheme component chunks have it. | `"saslScram"` |
+| `property_name` | string, optional | Property name. Only chunks of recursively split schema properties have it. | `"email"` |
+| `property_path` | string, optional | Dot-separated path within the schema. Only chunks of recursively split schema properties have it. | `"User.profile.address"` |
 
 ## JSON Schema-Specific Metadata
 
@@ -171,7 +193,7 @@ The top-ranked search results can contain two or more rows with the same `table_
 
 ## Programmatic usage examples
 
-The following Python examples show how to use the metadata fields in your own code. They apply to CRD, OpenAPI, and JSON Schema chunks, which carry `breadcrumb_path`, `logical_parent`, and `neighbor_chunks`. The Pydantic model that validates chunks is in `opencrane/shared/models/chunk.py`.
+The following Python examples show how to use the metadata fields in your own code. They apply to CRD, OpenAPI, AsyncAPI, and JSON Schema chunks, which carry `breadcrumb_path`, `logical_parent`, and `neighbor_chunks`. The Pydantic model that validates chunks is in `opencrane/shared/models/chunk.py`.
 
 ### Expand the context with neighbor chunks
 
@@ -243,7 +265,7 @@ The MCP server uses the metadata fields in the following ways:
 
 | Feature | Use of the metadata |
 |---|---|
-| Search tool | Shows `breadcrumb_path` and `section_anchor` with each result. For CRD, OpenAPI, and JSON Schema results, it adds `breadcrumb_path` and `logical_parent` as comments to the content instead. |
+| Search tool | Shows `breadcrumb_path` and `section_anchor` with each result. For CRD, OpenAPI, and JSON Schema results, it adds `breadcrumb_path` and `logical_parent` as comments to the content instead. AsyncAPI results have both. |
 | YAML definition tool | Adds `breadcrumb_path` and `logical_parent` as location comments. It also lists up to five `neighbor_chunks` IDs, so you can fetch them. |
 | Section tool | Finds a prose section by `chunk_id` or `clause_id`, and uses `parent_chunk_id` and `position` to return it with its sub-sections. It uses the `parent_chunk_id` and `doc_order` of `list_item`, `table_row`, `code_snippet`, and `yaml_content` chunks to add the lists, tables, code blocks, and YAML blocks of the section in the order of the page. |
 

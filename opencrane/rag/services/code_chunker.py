@@ -16,7 +16,7 @@ from opencrane.rag.services.utils.markdown_structure import (
 )
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
-from opencrane.shared.utils.metadata_helpers import is_openapi_spec, extract_openapi_metadata, extract_crd_identity
+from opencrane.shared.utils.metadata_helpers import is_asyncapi_spec, is_openapi_spec, extract_openapi_metadata, extract_crd_identity
 from opencrane.shared.config import get_config
 
 
@@ -38,7 +38,7 @@ def _is_k8s_crd(doc: Dict[str, Any]) -> bool:
 
 def _has_yaml_tree_chunking_support(doc: Dict[str, Any]) -> bool:
     """Check if document type is supported by tree walkers."""
-    return _is_k8s_crd(doc) or is_openapi_spec(doc)
+    return _is_k8s_crd(doc) or is_openapi_spec(doc) or is_asyncapi_spec(doc)
 
 
 class CodeChunkingStrategy(ProcessingStrategy):
@@ -190,7 +190,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
     ) -> Chunk | List[Chunk] | None:
         """Create a code chunk with language metadata.
         
-        For YAML code blocks, attempts to detect if they are OpenAPI specs or CRDs
+        For YAML code blocks, attempts to detect if they are OpenAPI specs, AsyncAPI specs or CRDs
         and delegates to tree walkers when appropriate.
         
         Args:
@@ -205,7 +205,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
         Returns:
             - None if code is empty or invalid
             - Single Chunk for regular code
-            - List[Chunk] when tree walker is used (CRD/OpenAPI)
+            - List[Chunk] when tree walker is used (CRD/OpenAPI/AsyncAPI)
         """
         code = code.strip()
         if not code:
@@ -226,6 +226,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
                     if config.yaml_tree_chunking_enabled and _has_yaml_tree_chunking_support(yaml_data):
                         # Use tree walker instead of creating simple chunk
                         from opencrane.rag.services.chunking_strategies.k8s_crd_tree_walker import K8sCRDTreeWalker
+                        from opencrane.rag.services.chunking_strategies.asyncapi_tree_walker import AsyncAPITreeWalker
                         from opencrane.rag.services.chunking_strategies.openapi_tree_walker import OpenAPITreeWalker
                         
                         source_url = base_source_url or str(source_file)
@@ -236,8 +237,13 @@ class CodeChunkingStrategy(ProcessingStrategy):
                                 yaml_dict=yaml_data,
                                 source_url=source_url
                             )
-                        else:  # OpenAPI
+                        elif is_openapi_spec(yaml_data):
                             walker = OpenAPITreeWalker(
+                                yaml_dict=yaml_data,
+                                source_url=source_url
+                            )
+                        else:  # AsyncAPI
+                            walker = AsyncAPITreeWalker(
                                 yaml_dict=yaml_data,
                                 source_url=source_url
                             )

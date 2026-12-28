@@ -622,6 +622,46 @@ paths:
 ```
 ````
 
+### AsyncAPI specifications
+
+For an AsyncAPI specification, start the block with the full `asyncapi` version, such as `asyncapi: 3.0.0`. OpenCrane recognizes versions 2.x and 3.x. YAML reads an unquoted two-part version such as `3.0` as a number, and OpenCrane then does not recognize the specification.
+
+Each server, channel, operation, and named component becomes its own chunk. Write a meaningful `summary` and `description` for every channel, operation, and message, because retrieval relies on them.
+
+The following specification is correct:
+
+````md
+```yaml
+asyncapi: 3.0.0
+info:
+  title: Example events
+  version: 1.0.0
+channels:
+  userSignedUp:
+    address: user.signedup
+    description: Carries one event for each user that signs up.
+    messages:
+      userSignedUp:
+        summary: A user signed up.
+        payload:
+          $ref: "#/components/schemas/UserSignedUp"
+operations:
+  onUserSignUp:
+    action: receive
+    summary: Create a profile for a new user.
+    channel:
+      $ref: "#/channels/userSignedUp"
+components:
+  schemas:
+    UserSignedUp:
+      type: object
+      properties:
+        email:
+          type: string
+          description: Email address of the new user.
+```
+````
+
 ### JSON Schema
 
 For a JSON Schema, set `$schema` to a `json-schema.org` URL. Fill in `title` and `description` at the root and on each property. A schema with empty or generic descriptions produces low-quality chunks.
@@ -651,7 +691,7 @@ The split property gets no chunk of its own, so its own `description` and `type`
 
 Every child chunk carries the following fields, so the AI agent can navigate the schema tree from any child chunk:
 
-- `crd_property_path` on CRD chunks and `property_path` on JSON Schema and OpenAPI chunks: the full dot-notation path, for example `spec.config.database` on a CRD chunk or `config.database` on a JSON Schema chunk
+- `crd_property_path` on CRD chunks and `property_path` on JSON Schema, OpenAPI, and AsyncAPI chunks: the full dot-notation path, for example `spec.config.database` on a CRD chunk or `config.database` on a JSON Schema chunk
 - `logical_parent`: the path of the parent
 - `neighbor_chunks`: the IDs of the sibling chunks
 

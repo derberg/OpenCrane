@@ -91,8 +91,8 @@ A content block goes to the strategy that declares its tag. The chunker evaluate
 | Strategy | Content it handles |
 |---|---|
 | `DetailsChunkingStrategy` | `<details>` blocks of GitHub-flavored Markdown. The strategy puts the text of the `<summary>` element on top of the block as a heading, one level below the heading above the block, and chunks the rest of the block like any other part of the page. Each chunk gets the summary in its `details_summary` metadata. |
-| `YamlChunkingStrategy` | Fenced `yaml` and `yml` blocks, and fenced `json` blocks that a configured tree walker accepts. The strategy skips fenced blocks in any other language. For unfenced text and for fenced blocks without a language, the strategy reads the first ten lines that are not blank or comments. It handles the text when at least two of those lines look like `key: value` pairs. Unfenced text goes to the next strategy when one of its `---` parts holds plain text or a list, such as a page that starts with front matter. Structured YAML specifications, such as Kubernetes CustomResourceDefinitions (CRDs) and OpenAPI specifications, go to the first configured tree walker whose `can_handle` method accepts them. Other YAML becomes one `yaml_content` chunk. |
-| `CodeChunkingStrategy` | Fenced code blocks, with the language from the opening fence. The strategy passes CRDs and OpenAPI specifications to the built-in tree walkers from a `yaml` or `yml` block that the chunker leaves in the text, for example a block whose opening fence has a title after the language. The built-in tree walkers do not read `yaml_tree_walkers`. To have your configured tree walkers handle the block, write its opening fence unindented, with nothing after the language. The strategy emits the text between the code blocks as prose chunks, in page order. A code chunk starts with the headings above the block as a `#` breadcrumb line and the sentence that introduces the block, when that sentence ends with a colon, followed by the code in a fenced block. A code block with neither keeps only the code. |
+| `YamlChunkingStrategy` | Fenced `yaml` and `yml` blocks, and fenced `json` blocks that a configured tree walker accepts. The strategy skips fenced blocks in any other language. For unfenced text and for fenced blocks without a language, the strategy reads the first ten lines that are not blank or comments. It handles the text when at least two of those lines look like `key: value` pairs. Unfenced text goes to the next strategy when one of its `---` parts holds plain text or a list, such as a page that starts with front matter. Structured YAML specifications, such as Kubernetes CustomResourceDefinitions (CRDs), OpenAPI specifications, and AsyncAPI specifications, go to the first configured tree walker whose `can_handle` method accepts them. Other YAML becomes one `yaml_content` chunk. |
+| `CodeChunkingStrategy` | Fenced code blocks, with the language from the opening fence. The strategy passes CRDs, OpenAPI specifications, and AsyncAPI specifications to the built-in tree walkers from a `yaml` or `yml` block that the chunker leaves in the text, for example a block whose opening fence has a title after the language. The built-in tree walkers do not read `yaml_tree_walkers`. To have your configured tree walkers handle the block, write its opening fence unindented, with nothing after the language. The strategy emits the text between the code blocks as prose chunks, in page order. A code chunk starts with the headings above the block as a `#` breadcrumb line and the sentence that introduces the block, when that sentence ends with a colon, followed by the code in a fenced block. A code block with neither keeps only the code. |
 | `TableChunkingStrategy` | Markdown tables. The strategy emits one `table_row` chunk for each data row. It passes the text outside the tables to the list and prose strategies. |
 | `ListChunkingStrategy` | Markdown lists. The strategy emits one chunk for each list item, nested items included. It passes the text around the lists to the prose strategy. When the sentence right before a list ends with a colon, such as `Prerequisites:`, every item chunk repeats it under the breadcrumb. |
 | `ProseChunkingStrategy` | Markdown and text with headings. This is the fallback strategy, and it splits the text as [Prose sections](#prose-sections) describes. |
@@ -111,7 +111,7 @@ Every chunk has the following top-level fields:
 |---|---|---|---|
 | `chunk_id` | string | Unique identifier of the chunk, as a 64-character hexadecimal string. OpenCrane builds it from a SHA-256 hash of the chunk content, source file, chunk type, and selected metadata such as the source URL. The same input produces the same ID on every run. Milvus uses it as the primary key. | `"195c9565…"` (shortened) |
 | `chunk_type` | string | Semantic type of the chunk content. The value is a built-in chunk type or a custom chunk type from your own strategy or walker. For the values, see [Chunk types](#chunk-types). | `"prose"` |
-| `content` | string or object | The chunk content. Prose, code, generic YAML, list item, and table row chunks store a string. CRD, OpenAPI, and JSON Schema chunks store a JSON object or array parsed from the YAML. | `"Run the following command to install the server."` |
+| `content` | string or object | The chunk content. Prose, code, generic YAML, list item, and table row chunks store a string. CRD, OpenAPI, AsyncAPI, and JSON Schema chunks store a JSON object or array parsed from the YAML. | `"Run the following command to install the server."` |
 | `source_file` | string | Path to the source file, relative to the directory where you run `opencrane`. This is usually the `llms-full.txt` file. | `".opencrane/llmstxt/llms-full.txt"` |
 | `source_name` | string, optional | Path key of the source under `sources` in `.opencrane/config.yaml`. The chunker matches the `metadata.source_url` of the chunk against the `url` and `docs_url` of each source, and the longest match wins. The value is `null` when no source matches. The `source_names` parameter of `search_docs` filters on this field. | `"MicrosoftDocs/microsoft-style-guide"` |
 | `token_count` | integer | Number of tokens in the chunk content, counted with the `TOKEN_ENCODING` tiktoken encoding, `cl100k_base` by default. | `412` |
@@ -126,6 +126,7 @@ The built-in strategies and walkers set the `chunk_type` field to one of the fol
 | `"code_snippet"` | One fenced code block |
 | `"crd_definition"` | One property of a Kubernetes CRD |
 | `"openapi_spec"` | One element of an OpenAPI specification |
+| `"asyncapi_spec"` | One element of an AsyncAPI specification |
 | `"json_schema"` | One property or definition of a JSON Schema |
 | `"yaml_content"` | YAML that is not a recognized structured format |
 | `"list_item"` | One Markdown list item |
@@ -133,7 +134,7 @@ The built-in strategies and walkers set the `chunk_type` field to one of the fol
 
 ### Custom chunk types
 
-A processing strategy or tree walker in your project can set a custom chunk type, for example `"asyncapi_spec"`. A custom chunk type needs no change to OpenCrane.
+A processing strategy or tree walker in your project can set a custom chunk type, for example `"arazzo_spec"`. A custom chunk type needs no change to OpenCrane.
 
 A custom chunk type name must meet the following rules:
 
@@ -142,7 +143,7 @@ A custom chunk type name must meet the following rules:
 
 A chunk with a name that breaks these rules fails validation when your strategy or walker creates it.
 
-The chunk model checks the metadata of the built-in chunk types only. A chunk with a custom chunk type accepts any metadata keys and values, so your strategy or walker defines them. The content of the chunk must not be empty, as for every chunk type.
+The chunk model checks the metadata of the built-in chunk types only, except for `asyncapi_spec`. A chunk with a custom chunk type accepts any metadata keys and values, so your strategy or walker defines them. The content of the chunk must not be empty, as for every chunk type.
 
 The MCP server handles custom chunk types in the following ways:
 
@@ -191,6 +192,32 @@ When the chunker splits a schema, the schema itself gets no chunk of its own. Th
 | `components.schemas.User` | 200 tokens | One chunk |
 | `components.schemas.Order` | 1,500 tokens, nested properties | Separate chunks for `Order.customer` and `Order.items` |
 | Path operation `/users.post` | Large request and response | One chunk |
+
+### AsyncAPI chunks
+
+The chunker splits AsyncAPI 2.x and 3.x specifications (`chunk_type: "asyncapi_spec"`) by element. It splits a component schema further only when the schema exceeds 800 tokens. The following table shows how the chunker handles each kind of element:
+
+| Element | Result |
+|---|---|
+| `info`, and the top-level `tags` of AsyncAPI 2.x | One chunk for each element |
+| Other top-level fields, such as `id`, `defaultContentType`, and the `externalDocs` of AsyncAPI 2.x | One `root` chunk with all of them |
+| `servers` | One chunk for each server |
+| `channels` in AsyncAPI 2.x | One chunk for each `publish` or `subscribe` operation, and one chunk for the other fields of the channel |
+| `channels` in AsyncAPI 3.x | One chunk for each channel, with its messages |
+| `operations` in AsyncAPI 3.x | One chunk for each operation |
+| Components, such as schemas, messages, and security schemes | One chunk for each named component |
+| Component schema of more than 800 tokens, with nested `properties` or `items.properties` | One chunk for each property, at the first level that fits the limit |
+
+When the chunker splits a schema, the schema itself gets no chunk of its own. The chunker never splits a channel, an operation, or a message, however large it is. Put a large message payload in `components.schemas` and reference it with `$ref`, so the chunker can split it.
+
+An AsyncAPI 3.x operation only references its channel. Its chunk therefore gets the `channel_name` and `channel_address` of that channel in its metadata.
+
+The following table shows examples of the result:
+
+| Element | Version | Chunks |
+|---|---|---|
+| Channel `user/signedup` with a description and a `subscribe` operation | AsyncAPI 2.x | `channels.user/signedup` and `channels.user/signedup.subscribe` |
+| Channel `userSignedUp` and operation `onUserSignUp` | AsyncAPI 3.x | `channels.userSignedUp` and `operations.onUserSignUp` |
 
 ### JSON Schema chunks
 
@@ -346,15 +373,15 @@ A heading inside a content block counts for the block only. The sections after t
 
 ## Add a tree walker for a YAML specification
 
-To add support for a new YAML-based specification, such as AsyncAPI or AWS CloudFormation templates, complete the steps in this section. Only the optional step 3 changes the OpenCrane package itself.
+To add support for a new YAML-based specification, such as Arazzo, complete the steps in this section. Only the optional step 3 changes the OpenCrane package itself.
 
-The walker runs on every YAML document that `YamlChunkingStrategy` handles. The first walker in `yaml_tree_walkers` whose `can_handle` returns `True` processes the document.
+The walker runs on every YAML document that `YamlChunkingStrategy` handles. The first walker in `yaml_tree_walkers` whose `can_handle` returns `True` processes the document. The built-in AsyncAPI walker is an exception, as [Register the walker](#2-register-the-walker) describes.
 
 ### 1. Create a tree walker class
 
 A walker can set a custom chunk type. For the naming rules, see [Custom chunk types](#custom-chunk-types).
 
-The following example walks AsyncAPI specifications and sets the custom chunk type `"asyncapi_spec"`:
+The following example walks Arazzo specifications and sets the custom chunk type `"arazzo_spec"`:
 
 ```python
 from typing import List, Dict, Any
@@ -363,34 +390,34 @@ from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
 import yaml
 
-class AsyncAPITreeWalker(YamlTreeWalker):
-    """Walk AsyncAPI specification trees and generate element-based chunks."""
+class ArazzoTreeWalker(YamlTreeWalker):
+    """Walk Arazzo specification trees and generate element-based chunks."""
 
     @classmethod
     def can_handle(cls, doc: dict) -> bool:
-        """Return True for AsyncAPI documents."""
-        return "asyncapi" in doc and "channels" in doc
+        """Return True for Arazzo documents."""
+        return "arazzo" in doc and "workflows" in doc
 
     def __init__(self, yaml_dict: Dict[str, Any], source_url: str,
                  source_file=None, original_yaml_file: str | None = None):
-        """Initialize AsyncAPI tree walker."""
+        """Initialize Arazzo tree walker."""
         super().__init__(yaml_dict, source_url, source_file, original_yaml_file)
-        self.asyncapi_version = self._extract_asyncapi_version()
+        self.arazzo_version = self._extract_arazzo_version()
 
-    def _extract_asyncapi_version(self) -> str:
-        """Extract AsyncAPI version from spec."""
-        return self.yaml_dict.get("asyncapi", "unknown")
+    def _extract_arazzo_version(self) -> str:
+        """Extract Arazzo version from spec."""
+        return self.yaml_dict.get("arazzo", "unknown")
 
     def walk(self) -> List[Chunk]:
-        """Walk AsyncAPI tree and generate chunks for each element."""
+        """Walk Arazzo tree and generate chunks for each element."""
         self.chunks = []
 
         # Process top-level elements
         if "info" in self.yaml_dict:
             self._process_info(self.yaml_dict["info"])
 
-        if "channels" in self.yaml_dict:
-            self._process_channels(self.yaml_dict["channels"])
+        if "workflows" in self.yaml_dict:
+            self._process_workflows(self.yaml_dict["workflows"])
 
         if "components" in self.yaml_dict:
             self._process_components(self.yaml_dict["components"])
@@ -411,35 +438,35 @@ class AsyncAPITreeWalker(YamlTreeWalker):
             "logical_parent": "root",
             "neighbor_chunks": [],
             "original_format": "yaml",
-            "schema_type": "asyncapi",
-            "asyncapi_version": self.asyncapi_version,
-            "asyncapi_element": "info"
+            "schema_type": "arazzo",
+            "arazzo_version": self.arazzo_version,
+            "arazzo_element": "info"
         }
 
         chunk = Chunk(
             chunk_id=self._generate_chunk_id(
                 content=info,
-                chunk_type="asyncapi_spec",
+                chunk_type="arazzo_spec",
                 metadata=metadata,
                 source_file=source_file
             ),
             content=info,
             source_file=source_file,
-            chunk_type="asyncapi_spec",
+            chunk_type="arazzo_spec",
             token_count=token_count,
             metadata=metadata
         )
 
         self.chunks.append(chunk)
 
-    def _process_channels(self, channels: Dict[str, Any]) -> None:
-        """Process channels section (message topics/queues)."""
+    def _process_workflows(self, workflows: List[Dict[str, Any]]) -> None:
+        """Process workflows section (sequences of API calls)."""
         # Similar implementation to _process_info
-        # Create chunks for each channel
+        # Create chunks for each workflow
         pass
 
     def _process_components(self, components: Dict[str, Any]) -> None:
-        """Process reusable components (schemas, messages, and so on)."""
+        """Process reusable components (inputs, parameters, and so on)."""
         # Similar implementation
         pass
 
@@ -471,22 +498,24 @@ The following example adds the walker after the built-in walkers in your configu
 ```python
 # .opencrane/extensions.py
 from opencrane import OpenCraneConfig
-from my_walkers import AsyncAPITreeWalker
+from my_walkers import ArazzoTreeWalker
 
 class Config(OpenCraneConfig):
     yaml_tree_walkers = [
         *OpenCraneConfig.yaml_tree_walkers,
-        AsyncAPITreeWalker,
+        ArazzoTreeWalker,
     ]
 ```
 
+The built-in AsyncAPI walker is an exception to the list order. When your walker also accepts an AsyncAPI document, your walker processes it, even when yours is later in the list. A project with its own AsyncAPI walker therefore keeps its chunks. The exception does not cover a block that the code strategy handles, because that strategy uses only the built-in tree walkers. This can happen in a small file without an `llms.txt` index, when the opening fence of the block has text after the language, such as a title. To have your walker process the block, remove that text. Search results show these chunks as YAML with location comments, and `get_yaml_definition` returns them. To use the built-in walker instead, remove yours from the list.
+
 ### 3. (Optional) Document the chunk type in OpenCrane
 
-For a custom chunk type, `get_metadata_schema(chunk_type="asyncapi_spec")` returns only the universal metadata fields. To also return the fields of the new chunk type, change the OpenCrane package in the following places:
+For a custom chunk type, `get_metadata_schema(chunk_type="arazzo_spec")` returns only the universal metadata fields. To also return the fields of the new chunk type, change the OpenCrane package in the following places:
 
 - Add the new chunk type and its metadata fields to [Chunk metadata schema](../opencrane/mcp/metadata-schema.md). The `get_metadata_schema` Model Context Protocol (MCP) tool returns this file.
 - Add the chunk type to `_CHUNK_TYPE_SECTION_HEADINGS` in `opencrane/mcp/server.py`, so `get_metadata_schema(chunk_type=...)` returns its section.
 
-The MCP server shows only `crd_definition`, `openapi_spec`, and `json_schema` chunks as YAML with location comments. To show the new chunk type the same way, add it to `_YAML_CHUNK_TYPES` and to the matching chunk type checks in `opencrane/mcp/server.py`.
+The MCP server shows only `crd_definition`, `openapi_spec`, `asyncapi_spec`, and `json_schema` chunks as YAML with location comments. To show the new chunk type the same way, add it to `_YAML_CHUNK_TYPES` in `opencrane/mcp/server.py`.
 
 The chunker uses your walker the next time you run `opencrane chunk`.

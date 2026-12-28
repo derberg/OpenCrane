@@ -120,14 +120,14 @@ def _rehydrate_to_yaml(content: dict | str, metadata: dict, chunk_type: str = ""
     Args:
         content: The chunk content (dict for YAML chunks, str for others)
         metadata: Chunk metadata containing breadcrumb_path, source_url, etc.
-        chunk_type: The type of chunk (crd_definition, openapi_spec, json_schema, etc.)
+        chunk_type: The type of chunk (crd_definition, openapi_spec, asyncapi_spec, json_schema, etc.)
 
     Returns:
         YAML string with breadcrumb comments if chunk is YAML-based,
         original content string otherwise.
     """
     # Only re-hydrate YAML-based chunk types
-    if chunk_type not in ("crd_definition", "openapi_spec", "json_schema"):
+    if chunk_type not in _YAML_CHUNK_TYPES:
         return content if isinstance(content, str) else str(content)
 
     # Build breadcrumb comment header
@@ -153,6 +153,12 @@ def _rehydrate_to_yaml(content: dict | str, metadata: dict, chunk_type: str = ""
         breadcrumb_lines.append(f"# Endpoint: {metadata['endpoint_path']}")
     if metadata.get("http_method"):
         breadcrumb_lines.append(f"# Method: {metadata['http_method'].upper()}")
+    if metadata.get("asyncapi_version"):
+        breadcrumb_lines.append(f"# AsyncAPI Version: {metadata['asyncapi_version']}")
+    if metadata.get("channel_address"):
+        breadcrumb_lines.append(f"# Channel: {metadata['channel_address']}")
+    if metadata.get("operation_action"):
+        breadcrumb_lines.append(f"# Action: {metadata['operation_action']}")
     if metadata.get("schema_version"):
         breadcrumb_lines.append(f"# JSON Schema Version: {metadata['schema_version']}")
     if metadata.get("schema_title"):
@@ -163,7 +169,7 @@ def _rehydrate_to_yaml(content: dict | str, metadata: dict, chunk_type: str = ""
     breadcrumb = "\n".join(breadcrumb_lines)
     
     # Convert content to YAML
-    if isinstance(content, dict):
+    if isinstance(content, (dict, list)):
         yaml_content = yaml.dump(content, default_flow_style=False, sort_keys=False)
     else:
         # If content is already a string, assume it's YAML
@@ -337,7 +343,7 @@ def _resolve_reranker():
         reranker = CrossEncoderReranker(get_config().reranker_model)
     return reranker
 
-_YAML_CHUNK_TYPES = {"crd_definition", "openapi_spec", "json_schema"}
+_YAML_CHUNK_TYPES = {"crd_definition", "openapi_spec", "asyncapi_spec", "json_schema"}
 
 # Human-readable labels for chunk types
 _CHUNK_TYPE_LABELS = {
@@ -346,6 +352,7 @@ _CHUNK_TYPE_LABELS = {
     "yaml_content": "yaml_content (generic YAML blocks)",
     "crd_definition": "crd_definition (Kubernetes CRD YAML properties)",
     "openapi_spec": "openapi_spec (OpenAPI specification endpoints/schemas)",
+    "asyncapi_spec": "asyncapi_spec (AsyncAPI specification channels/operations/messages/schemas)",
     "json_schema": "json_schema (JSON Schema definitions)",
     "list_item": "list_item (individual markdown list items)",
     "table_row": "table_row (individual markdown table rows)",
@@ -640,7 +647,7 @@ def _get_indexed_chunk_types() -> set[str]:
 
 
 def _has_yaml_chunks() -> bool:
-    """Check whether indexed chunks contain any YAML-based types (CRD, OpenAPI, JSON Schema)."""
+    """Check whether indexed chunks contain any YAML-based types (CRD, OpenAPI, AsyncAPI, JSON Schema)."""
     return bool(_get_indexed_chunk_types() & _YAML_CHUNK_TYPES)
 
 
@@ -936,7 +943,7 @@ GET_TABLE_MEMBERS_TOOL_SCHEMA = {
     "required": ["table_id"],
 }
 
-GET_YAML_DEFINITION_TOOL_DESCRIPTION = "Retrieve complete YAML definition for CRD, OpenAPI, or JSON Schema chunks with breadcrumb comments. Use this when: 1) You need full YAML context with location breadcrumbs (e.g., 'spec.replicas is at spec.versions[0].schema.properties.spec.replicas in SMC CRD'), 2) Search results show truncated content and suggest using this tool, 3) You want to see neighbor chunks at the same tree level, 4) You need the documentation URL for a YAML chunk. Returns YAML with comment headers showing: location in tree, parent path, schema type/version information, and up to 5 sibling chunks."
+GET_YAML_DEFINITION_TOOL_DESCRIPTION = "Retrieve complete YAML definition for CRD, OpenAPI, AsyncAPI, or JSON Schema chunks with breadcrumb comments. Use this when: 1) You need full YAML context with location breadcrumbs (e.g., 'spec.replicas is at spec.versions[0].schema.properties.spec.replicas in SMC CRD'), 2) Search results show truncated content and suggest using this tool, 3) You want to see neighbor chunks at the same tree level, 4) You need the documentation URL for a YAML chunk. Returns YAML with comment headers showing: location in tree, parent path, schema type/version information, and up to 5 sibling chunks."
 GET_YAML_DEFINITION_TOOL_SCHEMA = {
     "type": "object",
     "properties": {
@@ -954,7 +961,7 @@ GET_METADATA_SCHEMA_TOOL_SCHEMA = {
     "properties": {
         "chunk_type": {
             "type": "string",
-            "description": "Optional: filter the schema to a specific chunk type (e.g., 'list_item', 'crd_definition', 'openapi_spec', 'json_schema'). A custom chunk type returns the universal fields only. When omitted, the full schema is returned."
+            "description": "Optional: filter the schema to a specific chunk type (e.g., 'list_item', 'crd_definition', 'openapi_spec', 'asyncapi_spec', 'json_schema'). A custom chunk type returns the universal fields only. When omitted, the full schema is returned."
         }
     },
     "required": []
@@ -1660,8 +1667,10 @@ async def _search_documentation_impl(
                 if token_count is not None:
                     result_text += f"Token Count: {token_count}\n"
 
-                # Add metadata section only for non-YAML chunks (YAML chunks already have breadcrumbs in content)
-                if metadata and chunk_type not in ("crd_definition", "openapi_spec", "json_schema"):
+                # Add metadata section only for non-YAML chunks (YAML chunks already have breadcrumbs in content).
+                # asyncapi_spec keeps it: a project walker can emit that type with a section
+                # anchor, which the YAML comments do not show.
+                if metadata and (chunk_type not in _YAML_CHUNK_TYPES or chunk_type == "asyncapi_spec"):
                     result_text += f"Metadata:\n"
                     if metadata.get("breadcrumb_path"):
                         result_text += f"  Location: {metadata['breadcrumb_path']}\n"
@@ -1683,7 +1692,7 @@ async def _search_documentation_impl(
                         result_text += f"💡 Tip: Use get_section(chunk_id='{chunk_id}') to read the whole section.\n"
                     elif _has_yaml_chunks():
                         result_text += f"💡 Tip: Use get_yaml_definition tool with chunk_id='{chunk_id}' to retrieve the complete definition with breadcrumb comments.\n"
-                elif chunk_type in ("crd_definition", "openapi_spec", "json_schema"):
+                elif chunk_type in _YAML_CHUNK_TYPES:
                     result_text += f"💡 Tip: Use get_yaml_definition(chunk_id='{chunk_id}') to see this with breadcrumb comments showing its location in the YAML tree and neighbor chunks.\n"
                 if chunk_type == "table_row":
                     table_id = (metadata or {}).get("table_id")
@@ -1987,6 +1996,7 @@ _CHUNK_TYPE_SECTION_HEADINGS = {
     "table_row": "Table Row Metadata",
     "crd_definition": "CRD-Specific Metadata",
     "openapi_spec": "OpenAPI-Specific Metadata",
+    "asyncapi_spec": "AsyncAPI-Specific Metadata",
     "json_schema": "JSON Schema-Specific Metadata",
     "prose": "Prose Navigation Metadata",
     "code_snippet": "Universal Metadata",

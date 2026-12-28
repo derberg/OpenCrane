@@ -18,7 +18,7 @@ class OpenAPITreeWalker(YamlTreeWalker):
             source_file: Local file path (Path object or str)
             original_yaml_file: Optional original YAML file path
         """
-        super().__init__(yaml_dict, source_url, source_file, original_yaml_file)
+        super().__init__(self._sanitize_yaml_content(yaml_dict), source_url, source_file, original_yaml_file)
         self.openapi_version = self._extract_openapi_version()
         
     def _extract_openapi_version(self) -> str:

@@ -18,7 +18,7 @@ class JsonSchemaTreeWalker(YamlTreeWalker):
             source_file: Local file path (Path object or str)
             original_yaml_file: Optional original YAML file path
         """
-        super().__init__(yaml_dict, source_url, source_file, original_yaml_file)
+        super().__init__(self._sanitize_yaml_content(yaml_dict), source_url, source_file, original_yaml_file)
         self.schema_version = self._extract_schema_version()
         self.schema_id = self._extract_schema_id()
         self.schema_title = self.yaml_dict.get("title", "")

@@ -1087,7 +1087,9 @@ def load_extra_tools() -> dict:
     """
     from opencrane.mcp.extra_tools import bind_handler, load_extra_tools as _load
 
-    reserved = BUILTIN_TOOL_NAMES | {schema_viewer.TOOL_NAME} if schema_viewer.enabled() else BUILTIN_TOOL_NAMES
+    # The viewer is off by default, so its tool name is reserved only while it is
+    # on. A project that already has a tool of that name keeps working.
+    reserved = BUILTIN_TOOL_NAMES | ({schema_viewer.TOOL_NAME} if schema_viewer.enabled() else set())
     tools, context = _load(reserved)
     return {name: (tool, bind_handler(tool, context)) for name, tool in tools.items()}
 
@@ -2799,7 +2801,7 @@ async def get_section(arguments: dict) -> list[TextContent]:
 
 
 def _add_stdio_skills() -> None:
-    """Serve every listed project skill to the local user.
+    """Serve every listed project skill, and the schema viewer page, to the local user.
 
     An unparseable config.yaml leaves the server without skills, because over
     stdio it does not stop the search either.

@@ -1,6 +1,6 @@
 """Schema viewer: an MCP App that shows a CRD or OpenAPI document as a tree.
 
-Prototype, off unless ``SCHEMA_VIEWER=true``. The index holds a schema as many
+Experimental, and off unless ``SCHEMA_VIEWER=true``. The index holds a schema as many
 chunks, so ``show_schema`` puts the document of one chunk together again from
 the chunks' paths. The page in ``schema_viewer.html`` draws it.
 """
@@ -25,11 +25,17 @@ SPLIT_KEY = "x-opencrane-split"
 
 _SUPPORTED_TYPES = ("crd_definition", "openapi_spec")
 
+INCOMPLETE_NOTE = "The source has too many schema chunks to read at once, so parts of this schema can be missing."
+
+# The most rows that one Milvus query returns.
+_ROW_CAP = 16384
+
 # The text answer names at most this many fields or endpoints.
 _OUTLINE_ENTRIES = 40
 
 
 def enabled() -> bool:
+    """True when ``SCHEMA_VIEWER=true``."""
     return os.getenv("SCHEMA_VIEWER", "").strip().lower() == "true"
 
 
@@ -53,6 +59,7 @@ def available() -> bool:
 
 
 def tool() -> Tool:
+    """The ``show_schema`` tool, linked to the viewer page."""
     from opencrane.mcp import server as s
 
     return Tool(
@@ -80,6 +87,7 @@ def tool() -> Tool:
 
 
 async def show_schema(arguments: dict) -> list:
+    """Return the document that a chunk belongs to, for the viewer page and as a text outline."""
     from opencrane.mcp import server as s
 
     chunk_id = arguments["chunk_id"]
@@ -99,11 +107,12 @@ async def show_schema(arguments: dict) -> list:
     source = row.get("source_name")
     # A bundle without source markers gives chunks without a source name.
     found = s.get_milvus_service().query_by_field(
-        "chunk_type", chunk_type, source_names=[source] if source else None
+        "chunk_type", chunk_type, limit=_ROW_CAP, source_names=[source] if source else None
     )
     key = _document_key(row)
     rows = [r for r in map(s._with_metadata, found) if _document_key(r) == key]
     view = build_view(row, rows)
+    view["incomplete"] = len(found) >= _ROW_CAP
     return s.StructuredContent([TextContent(type="text", text=_outline(view))], view)
 
 
@@ -203,7 +212,7 @@ def _place(document: dict, path: list[str], content) -> None:
     for index, key in enumerate(path[:-1]):
         node = node.setdefault(key, {})
         following = path[index + 1]
-        # A name follows "properties", so there the next key says nothing.
+        # Under "properties", the next key is a field name, even when it reads "items".
         if key != "properties" or index and path[index - 1] == "properties":
             if following in ("properties", "items"):
                 node.setdefault(SPLIT_KEY, True)
@@ -240,4 +249,6 @@ def _outline(view: dict) -> str:
         lines.append(f"- and {len(entries) - _OUTLINE_ENTRIES} more")
     if view["skipped"]:
         lines.append(f"\n{view['skipped']} parts of the schema could not be read from the index.")
+    if view["incomplete"]:
+        lines.append(f"\n{INCOMPLETE_NOTE}")
     return "\n".join(lines)

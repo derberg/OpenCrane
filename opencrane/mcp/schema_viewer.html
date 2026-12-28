@@ -423,6 +423,7 @@ function showResult(result) {
   const head = el("header", "",
     el("div", "title", el("h1", "", view.title), el("span", "subtitle", view.subtitle), actions), input);
   if (view.skipped) head.append(el("div", "subtitle", `${view.skipped} parts of this schema could not be read from the index.`));
+  if (view.incomplete) head.append(el("div", "subtitle", "The source has too many schema chunks to read at once, so parts of this schema can be missing."));
   document.getElementById("app").replaceChildren(head, main);
   drawTree(main, view.focus);
   const target = main.querySelector(".focus");

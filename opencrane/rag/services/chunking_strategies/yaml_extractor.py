@@ -4,6 +4,8 @@ from pydantic import BaseModel, Field
 from typing import Optional, List
 import re
 
+from opencrane.rag.services.utils.markdown_structure import FenceToggle
+
 
 class YamlBlock(BaseModel):
     """Represents a YAML block extracted from markdown."""
@@ -42,8 +44,10 @@ class YamlExtractor:
                 original_yaml_file = None
                 
                 # Collect lines until closing ```
+                fence = FenceToggle()
+                fence.feed(line)
                 i += 1
-                while i < len(lines) and not lines[i].strip().startswith('```'):
+                while i < len(lines) and not fence.feed(lines[i]):
                     yaml_lines.append(lines[i])
                     
                     # Check for original file comment in first few lines

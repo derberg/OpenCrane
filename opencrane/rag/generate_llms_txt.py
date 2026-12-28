@@ -24,6 +24,7 @@ import yaml
 
 from opencrane.rag.services.llms_index import PAGE_SEPARATOR, IndexEntry, LlmsIndex, render_llms_txt
 from opencrane.rag.services.source_mapping import SourceMapping
+from opencrane.rag.services.utils.markdown_structure import FenceToggle
 from opencrane.shared.config import get_config
 from opencrane.rag.file_manager import read_fetched_ref
 from opencrane.shared.utils.git import get_repo_subdir, has_changes, ignored_fingerprint, save_fingerprint
@@ -564,12 +565,9 @@ def _synthesize_entries_from_full(source_name: str, full_text: str, docs_url: st
     detect in the same block, so the positional join aligns.
     """
     titles: list[str] = []
-    in_fence = False
+    fence = FenceToggle()
     for line in full_text.split("\n"):
-        if line.strip().startswith("```"):
-            in_fence = not in_fence
-            continue
-        if in_fence:
+        if fence.feed(line) or fence.inside:
             continue
         m = re.match(r"^#\s+(.*)$", line)
         if m:

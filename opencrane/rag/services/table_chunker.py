@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from opencrane.rag.services.utils.chunk_id_generator import generate_unique_chunk_id
+from opencrane.rag.services.utils.markdown_structure import FenceToggle, strip_text
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
 from opencrane.rag.services.base_strategy import ProcessingStrategy
@@ -277,15 +278,8 @@ class TableChunkingStrategy(ProcessingStrategy):
 
     @staticmethod
     def _fence_mask(lines: List[str]) -> List[bool]:
-        mask = [False] * len(lines)
-        in_fence = False
-        for i, line in enumerate(lines):
-            if line.strip().startswith("```"):
-                mask[i] = True
-                in_fence = not in_fence
-            elif in_fence:
-                mask[i] = True
-        return mask
+        fence = FenceToggle()
+        return [fence.feed(line) or fence.inside for line in lines]
 
     @staticmethod
     def _is_row(line: str) -> bool:
@@ -371,7 +365,7 @@ class TableChunkingStrategy(ProcessingStrategy):
         lines: List[str], source_url: Optional[str], source_file: Path, ancestors=None,
     ) -> Tuple[List[Chunk], List[str]]:
         """Chunk a non-table region: ``(chunks, headings dropped after its last chunk)``."""
-        text = "\n".join(lines).strip()
+        text = strip_text("\n".join(lines))
         if not text:
             return [], []
         node = _SyntheticNode(text, source_url, ancestors)

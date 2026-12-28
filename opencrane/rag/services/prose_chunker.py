@@ -5,6 +5,7 @@ import re
 from typing import List
 from pathlib import Path
 from opencrane.rag.services.base_strategy import ProcessingStrategy
+from opencrane.rag.services.utils.markdown_structure import _closes_fence, _fence_run, strip_text
 from opencrane.shared.config import get_config
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
@@ -27,24 +28,16 @@ def _heading_level(stripped: str) -> int:
     return len(stripped) - len(stripped.lstrip('#'))
 
 
-_FENCE_RE = re.compile(r'^\s*(`{3,}|~{3,})')
-
-
 def _fence_state(line: str, fence: str | None) -> str | None:
     """Return the open fence marker after ``line`` (``None`` outside a fence).
 
     A fence opens on a line starting with three or more backticks or tildes and
     closes on a bare line of the same character that is at least as long.
     """
-    match = _FENCE_RE.match(line)
-    if not match:
-        return fence
-    marker = match.group(1)
     if fence is None:
-        return marker
-    if marker[0] == fence[0] and len(marker) >= len(fence) and line.strip() == marker:
-        return None
-    return fence
+        return _fence_run(line)
+    bare = not line.strip().strip(fence.strip()[0])
+    return None if bare and _closes_fence(line, fence) else fence
 
 
 def _paragraphs(lines: List[str]) -> List[List[str]]:
@@ -207,7 +200,7 @@ class ProseChunkingStrategy(ProcessingStrategy):
         if self._max_tokens <= 0 or get_token_count(text.strip()) <= self._max_tokens:
             return [text]
 
-        lines = text.strip().split('\n')
+        lines = strip_text(text).split('\n')
         heading = lines[0] if _heading_level(lines[0].strip()) else None
         prefix = f"{heading}\n\n" if heading else ""
         body = lines[1:] if heading else lines

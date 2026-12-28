@@ -17,7 +17,7 @@ from typing import List, Optional, Tuple
 from opencrane.rag.services.base_strategy import ProcessingStrategy
 from opencrane.rag.services.prose_chunker import ProseChunkingStrategy
 from opencrane.rag.services.utils.chunk_id_generator import generate_unique_chunk_id
-from opencrane.rag.services.utils.markdown_structure import lead_in_line
+from opencrane.rag.services.utils.markdown_structure import FenceToggle, lead_in_line
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
 
@@ -144,21 +144,8 @@ class ListChunkingStrategy(ProcessingStrategy):
     @staticmethod
     def _compute_fence_mask(lines: List[str]) -> List[bool]:
         """Return a per-line mask: True when line is inside a fenced block (markers included)."""
-        mask = [False] * len(lines)
-        in_fence = False
-        for i, line in enumerate(lines):
-            stripped = line.strip()
-            if stripped.startswith("```"):
-                if not in_fence:
-                    in_fence = True
-                    mask[i] = True
-                else:
-                    mask[i] = True
-                    in_fence = False
-                continue
-            if in_fence:
-                mask[i] = True
-        return mask
+        fence = FenceToggle()
+        return [fence.feed(line) or fence.inside for line in lines]
 
     def _has_list_outside_fences(self, text: str) -> bool:
         lines = text.split("\n")
@@ -381,7 +368,7 @@ class ListChunkingStrategy(ProcessingStrategy):
         top_items: List[_Item] = []
         stack: List[_Item] = []  # open items by increasing indent
         pending_blanks: List[str] = []
-        in_fence = False
+        fence = FenceToggle()
 
         for i, line in enumerate(lines):
             m = None if mask[i] else _LIST_MARKER_RE.match(line)
@@ -422,14 +409,13 @@ class ListChunkingStrategy(ProcessingStrategy):
                 pending_blanks.append(line)
                 continue
 
-            if not in_fence:
+            if not fence.inside:
                 # A text line or an opening fence: close nested items whose
                 # text column the line does not reach.
                 line_indent = len(line) - len(line.lstrip())
                 while len(stack) > 1 and line_indent < stack[-1].content_indent:
                     stack.pop()
-            if mask[i] and line.strip().startswith("```"):
-                in_fence = not in_fence
+            fence.feed(line)
             owner = stack[-1]
             owner.body_lines.extend(pending_blanks)
             pending_blanks = []

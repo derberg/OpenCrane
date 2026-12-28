@@ -6,9 +6,11 @@ from typing import List, Dict, Any
 from pathlib import Path
 from opencrane.rag.services.base_strategy import ProcessingStrategy
 from opencrane.rag.services.utils.markdown_structure import (
+    FenceToggle,
     HeadingTracker,
     has_fence_outside_list_items,
     lead_in_line,
+    strip_text,
 )
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
@@ -54,7 +56,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
             
         # Check if text contains fenced code blocks
         # BUT: only process if it's primarily code, not mixed prose/code document
-        text = node.text.strip()
+        text = strip_text(node.text)
         if '```' not in text:
             return False
 
@@ -69,12 +71,10 @@ class CodeChunkingStrategy(ProcessingStrategy):
         total_lines = len([l for l in lines if l.strip()])
         
         # Count lines inside code blocks
-        in_block = False
+        fence = FenceToggle()
         code_lines = 0
         for line in lines:
-            if line.strip().startswith('```'):
-                in_block = not in_block
-            elif in_block:
+            if not fence.feed(line) and fence.inside:
                 code_lines += 1
         
         # Only process if >50% of content is code (to avoid claiming mixed documents)
@@ -89,7 +89,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
             source_file: Path to source file.
         """
         chunks = []
-        text = node.text.strip()
+        text = strip_text(node.text)
         node_source_url = getattr(node, 'source_url', None)  # Authoritative source from file processor
 
         segments = self._split_segments(text)
@@ -136,7 +136,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
         """Chunk the text between code blocks as prose."""
         from opencrane.rag.services.prose_chunker import ProseChunkingStrategy
 
-        node = _TextNode(text.strip(), source_url)
+        node = _TextNode(strip_text(text), source_url)
         return ProseChunkingStrategy().process(node, source_file)
 
     @staticmethod
@@ -150,7 +150,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
         """
         segments = []
         lines = text.split('\n')
-        in_block = False
+        fence = FenceToggle()
         current_language = 'unknown'
         current = []
 
@@ -159,18 +159,16 @@ class CodeChunkingStrategy(ProcessingStrategy):
                 segments.append(('text', '', '\n'.join(current)))
 
         for line in lines:
-            if line.strip().startswith('```'):
-                if not in_block:
+            if fence.feed(line):
+                if fence.inside:
                     # Starting a code block
                     flush_text()
-                    in_block = True
                     # Extract language if specified
                     lang_match = re.match(r'^```(\w+)', line.strip())
                     current_language = lang_match.group(1) if lang_match else 'unknown'
                     current = []
                 else:
                     # Ending a code block
-                    in_block = False
                     if current:
                         segments.append(('code', current_language, '\n'.join(current)))
                     current_language = 'unknown'
@@ -178,7 +176,7 @@ class CodeChunkingStrategy(ProcessingStrategy):
             else:
                 current.append(line)
 
-        if in_block:
+        if fence.inside:
             # Handle unclosed code block
             if current:
                 segments.append(('code', current_language, '\n'.join(current)))

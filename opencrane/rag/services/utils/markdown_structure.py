@@ -11,7 +11,18 @@ from typing import List, Optional, Tuple
 
 _LIST_MARKER_RE = re.compile(r"^\s*(?:\d+\.|[-*+])\s")
 _HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
-_FENCE_RE = re.compile(r"^\s*(`{3,}|~{3,})")
+_FENCE_RE = re.compile(r"^\s*(?:`{3,}|~{3,})")
+
+
+def strip_text(text: str) -> str:
+    """Strip ``text``, but keep the indent of a fence on its first line.
+
+    The indent of an opening fence decides which line closes the block.
+    """
+    stripped = text.strip()
+    if _fence_run(stripped) is None:
+        return stripped
+    return re.search(r"[^\S\n]*\Z", text[:text.index(stripped)]).group() + stripped
 
 
 def _is_fence(line: str) -> bool:
@@ -19,9 +30,20 @@ def _is_fence(line: str) -> bool:
 
 
 def _fence_run(line: str) -> Optional[str]:
-    """Return the backtick or tilde run that opens a fence on ``line``."""
+    """Return the backtick or tilde run that opens a fence on ``line``, with its indent."""
     m = _FENCE_RE.match(line)
-    return m.group(1) if m else None
+    return m.group(0) if m else None
+
+
+def is_inner_fence(line: str, opening: str) -> bool:
+    """True when the fence on ``line`` is content of the block that ``opening`` started.
+
+    CommonMark lets a closing fence have an indent of up to three columns. A
+    deeper one is content, for example a fenced example in a field description
+    of a CRD. An indented opening can belong to a list item, whose own indent
+    is unknown here, so any fence line can close it.
+    """
+    return not opening[:1].isspace() and re.match(r" {0,3}\t| {4}", line) is not None
 
 
 def _closes_fence(line: str, opening: str) -> bool:
@@ -31,7 +53,37 @@ def _closes_fence(line: str, opening: str) -> bool:
     ```` fence that shows ``` fences inside it stays open until its own end.
     """
     run = _fence_run(line)
-    return run is not None and run[0] == opening[0] and len(run) >= len(opening)
+    if run is None or is_inner_fence(line, opening):
+        return False
+    run, opening = run.strip(), opening.strip()
+    return run[0] == opening[0] and len(run) >= len(opening)
+
+
+class FenceToggle:
+    """Follow the ``` fences of a text line by line.
+
+    Every ``` line opens or closes a block, whatever its length, except one
+    that ``is_inner_fence`` calls content. ``~~~`` fences are not followed.
+    """
+
+    def __init__(self) -> None:
+        self._opening: Optional[str] = None
+
+    @property
+    def inside(self) -> bool:
+        return self._opening is not None
+
+    def feed(self, line: str) -> bool:
+        """Read ``line``. Return True when it opens or closes a block."""
+        if not _is_fence(line):
+            return False
+        if self._opening is None:
+            self._opening = line
+        elif is_inner_fence(line, self._opening):
+            return False
+        else:
+            self._opening = None
+        return True
 
 
 def list_item_fence_mask(lines: List[str]) -> List[bool]:

@@ -15,9 +15,11 @@ from opencrane.rag.services.table_chunker import _is_table_separator
 from opencrane.rag.services.llms_index import PAGE_SEPARATOR
 from opencrane.rag.services.utils.blocks import find_blocks
 from opencrane.rag.services.utils.markdown_structure import (
+    FenceToggle,
     HeadingTracker,
     lead_in_line,
     list_item_fence_mask,
+    strip_text,
 )
 from opencrane.shared.models.chunk import (
     BUILTIN_PROSE_METADATA_KEYS,
@@ -121,12 +123,10 @@ def _nearest_heading(item):
 def _heading_lines(text: str) -> List[str]:
     """The heading lines of ``text``, outside code fences."""
     lines = []
-    in_fence = False
+    fence = FenceToggle()
     for line in text.split('\n'):
         stripped = line.strip()
-        if stripped.startswith('```'):
-            in_fence = not in_fence
-        elif not in_fence and _HEADING_PREFIX_RE.match(stripped):
+        if not fence.feed(line) and not fence.inside and _HEADING_PREFIX_RE.match(stripped):
             lines.append(stripped)
     return lines
 
@@ -189,7 +189,7 @@ def split_text_into_parts(text: str, block_tags) -> list:
     spans = {span.start: span for span in find_blocks(lines, block_tags)}
     parts = []
     current = []
-    in_code_block = False
+    fence = FenceToggle()
 
     def emit(part, tag=None):
         if part.strip():
@@ -201,25 +201,23 @@ def split_text_into_parts(text: str, block_tags) -> list:
         span = spans.get(n)
         if span is not None:
             # Flush the prose before the block so it is not merged into it.
-            emit('\n'.join(current).strip())
+            emit(strip_text('\n'.join(current)))
             current = []
             emit('\n'.join(lines[span.start:span.end + 1]).strip(), span.tag)
             n = span.end + 1
             continue
         current.append(line)
-        if line.strip().startswith('```') and not item_fence[n]:
-            if not in_code_block:
+        if not item_fence[n] and fence.feed(line):
+            if fence.inside:
                 if len(current) > 1:
-                    emit('\n'.join(current[:-1]).strip())
+                    emit(strip_text('\n'.join(current[:-1])))
                     current = [line]
-                in_code_block = True
             else:
-                in_code_block = False
                 emit('\n'.join(current))
                 current = []
         n += 1
     if current:
-        emit('\n'.join(current).strip())
+        emit(strip_text('\n'.join(current)))
     return parts
 
 
@@ -694,11 +692,10 @@ class FileProcessor:
                     # fenced blocks are not treated as page boundaries.
                     segments = []
                     current = []
-                    in_fence = False
+                    fence = FenceToggle()
                     for line in block.split('\n'):
-                        if line.strip().startswith('```'):
-                            in_fence = not in_fence
-                        if re.match(r'^#\s+', line) and current and not in_fence:
+                        fence.feed(line)
+                        if re.match(r'^#\s+', line) and current and not fence.inside:
                             segments.append('\n'.join(current))
                             current = [line]
                         else:
@@ -767,7 +764,7 @@ class FileProcessor:
                             current_source_url = leading
                             break
                 
-                in_code_block = False
+                fence = FenceToggle()
                 # The declared block being collected, as (last line, tag).
                 open_block = None
                 current_heading = None
@@ -813,7 +810,7 @@ class FileProcessor:
                     # Split on URL marker lines BEFORE processing.
                     # Matches both bare GitHub URLs (### https://github.com/...)
                     # and bracketed docs URLs (# [https://...] Title).
-                    if open_block is None and not in_code_block and not item_fence[n]:
+                    if open_block is None and not fence.inside and not item_fence[n]:
                         # Markers update the current source URL and start a new
                         # section. A bracketed marker (# [base] <page-url> ...)
                         # uses the page URL after the bracket, not the base tag.
@@ -827,7 +824,7 @@ class FileProcessor:
                         if is_url_marker:
                             # Save accumulated content before this marker
                             if current_section:
-                                section_text = '\n'.join(current_section).strip()
+                                section_text = strip_text('\n'.join(current_section))
                                 if section_text:
                                     logger.debug(f"Saving section with URL={current_source_url[:60] if current_source_url else 'None'}... ({len(section_text)} chars)")
                                     sections.append(_emit(section_text))
@@ -869,10 +866,10 @@ class FileProcessor:
                             continue
                     
                     span = spans.get(n)
-                    if span is not None and open_block is None and not in_code_block:
+                    if span is not None and open_block is None and not fence.inside:
                         # Flush the prose before the block so it is not
                         # merged into it.
-                        section_text = '\n'.join(current_section).strip()
+                        section_text = strip_text('\n'.join(current_section))
                         if section_text:
                             sections.append(_emit(section_text))
                         current_section = []
@@ -887,32 +884,30 @@ class FileProcessor:
                             open_block = None
                         continue
                     if (
-                        not in_code_block
+                        not fence.inside
                         and not item_fence[n]
                         and _HEADING_PREFIX_RE.match(stripped)
                     ):
                         current_heading = line
 
                     # Track code block state
-                    if line.strip().startswith('```') and not item_fence[n]:
-                        if not in_code_block:
+                    if not item_fence[n] and fence.feed(line):
+                        if fence.inside:
                             # Starting a code block - save accumulated prose before it
                             if len(current_section) > 1:  # More than just the ``` line
-                                section_text = '\n'.join(current_section[:-1]).strip()
+                                section_text = strip_text('\n'.join(current_section[:-1]))
                                 if section_text:
                                     sections.append(_emit(section_text))
                                 current_section = [line]
-                            in_code_block = True
                         else:
                             # Ending a code block - save the code block
-                            in_code_block = False
                             section_text = '\n'.join(current_section)
                             sections.append(_new_item(section_text))
                             current_section = []
                 
                 # Add final section
                 if current_section:
-                    section_text = '\n'.join(current_section).strip()
+                    section_text = strip_text('\n'.join(current_section))
                     if section_text:
                         sections.append(_emit(section_text))
                 

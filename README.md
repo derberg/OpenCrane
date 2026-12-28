@@ -1052,7 +1052,7 @@ class Config(OpenCraneConfig):
     ]
 ```
 
-OpenCrane calls the synchronous or asynchronous `handler` as `handler(arguments, context)`. If `name` matches another extra tool or a built-in tool other than `get_section`, the server does not start.
+OpenCrane calls the synchronous or asynchronous `handler` as `handler(arguments, context)`. If `name` matches another extra tool or a built-in tool other than `get_section`, the server does not start. The name `show_schema` is reserved only when `SCHEMA_VIEWER=true`.
 
 The `context` argument is a `ToolContext` with the following members:
 

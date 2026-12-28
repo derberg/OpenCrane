@@ -1,6 +1,7 @@
 """Unit tests for the AsyncAPI tree walker."""
 
 import copy
+import json
 from pathlib import Path
 
 import pytest
@@ -8,10 +9,14 @@ import yaml
 
 from opencrane.config import OpenCraneConfig
 from opencrane.rag.services.code_chunker import CodeChunkingStrategy
+from opencrane.rag.services.file_processor import FileProcessor
+from opencrane.rag.services.llms_index import LlmsIndex
 from opencrane.rag.services.yaml_chunker import YamlChunkingStrategy
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.metadata_helpers import is_asyncapi_spec, is_json_schema
-from opencrane.walkers import AsyncAPITreeWalker, JsonSchemaTreeWalker, OpenAPITreeWalker, YamlTreeWalker
+from opencrane.walkers import (
+    AsyncAPITreeWalker, JsonSchemaTreeWalker, K8sCRDTreeWalker, OpenAPITreeWalker, YamlTreeWalker,
+)
 
 pytestmark = pytest.mark.unit
 
@@ -255,6 +260,46 @@ def test_yaml_keys_that_are_not_strings(walker, text, path, keys):
     chunks = {c.metadata["breadcrumb_path"]: c for c in walker(yaml.safe_load(text), URL).walk()}
     content = chunks[path].content
     assert set(content.get("properties") or content["responses"]) == keys
+
+
+# YAML reads an unquoted off key as False.
+_OFF_PROPERTIES = {False: {"type": "string"}, "name": {"type": "string"}}
+
+
+@pytest.mark.parametrize("walker, doc, path", [
+    (
+        K8sCRDTreeWalker,
+        {"spec": {"versions": [{"name": "v1", "schema": {"openAPIV3Schema": {"properties": {
+            "spec": {"properties": _OFF_PROPERTIES},
+        }}}}]}},
+        "spec.versions[0].schema.openAPIV3Schema.properties.spec.false",
+    ),
+    (JsonSchemaTreeWalker, {"properties": _OFF_PROPERTIES}, "properties.false"),
+    (
+        OpenAPITreeWalker,
+        {"openapi": "3.0.0", "components": {"schemas": {
+            False: {"properties": {**_OFF_PROPERTIES, **_large_properties("p")}},
+        }}},
+        "components.schemas.false.properties.false",
+    ),
+])
+def test_name_that_is_not_a_string(walker, doc, path):
+    chunks = walker(doc, URL).walk()
+    assert path in {c.metadata["breadcrumb_path"] for c in chunks}
+
+
+@pytest.mark.parametrize("language, dump", [("yaml", yaml.safe_dump), ("json", json.dumps)])
+def test_file_processor_chunks_a_fenced_document(tmp_path, language, dump):
+    path = tmp_path / "llms-full.txt"
+    path.write_text(f"# Events\n\nThe events of the API.\n\n```{language}\n{dump(SPEC_V3)}\n```\n\nMore text.\n")
+    index = LlmsIndex.parse(f"# Docs\n\n- [Events]({URL})\n")
+
+    chunks = FileProcessor(config=OpenCraneConfig()).process_file(path, index)
+
+    spec_chunks = [c for c in chunks if c.chunk_type == "asyncapi_spec"]
+    assert {c.metadata["breadcrumb_path"] for c in spec_chunks} == set(_walk(SPEC_V3))
+    assert {c.metadata["source_url"] for c in spec_chunks} == {URL}
+    assert {c.chunk_type for c in chunks} == {"asyncapi_spec", "prose"}
 
 
 class TestDetection:

@@ -157,6 +157,31 @@ def test_details_block_that_starts_with_an_indented_fence_keeps_its_text(chunk, 
     ]
 
 
+def test_indented_fence_after_a_table_in_a_list_item_keeps_the_next_items(chunk):
+    chunks = chunk(
+        "# T\n\n1.  Set the ports:\n\n"
+        "    | Port | Use |\n    |------|-----|\n    | 80 | http |\n\n"
+        "    ```bash\n    ls\n    ```\n\n"
+        "2.  Check the pods.\n3.  Open the page.\n"
+    )
+
+    assert [content for kind, content in chunks if kind == "list_item"] == [
+        "# T\n1. Set the ports:",
+        "# T\n2. Check the pods.",
+        "# T\n3. Open the page.",
+    ]
+
+
+def test_unclosed_fence_on_a_list_marker_line_gives_a_code_chunk(chunk):
+    chunks = chunk("# T\n\n- ```bash\n  ls\n\nText after the list.\n\n```sh\npwd\n```\n")
+
+    assert chunks == [
+        ("code_snippet", "# T\n\n```bash\nls\n```"),
+        ("prose", "Text after the list."),
+        ("code_snippet", "# T\n\n```sh\npwd\n```"),
+    ]
+
+
 @pytest.mark.parametrize(
     "lines, roles",
     [

@@ -1003,7 +1003,8 @@ GET_SECTION_TOOL_SCHEMA = {
 
 # Display titles of every built-in tool, whether or not it is currently
 # advertised. Add every new built-in tool here (a unit test checks this equals
-# the full set list_tools() can advertise).
+# the full set list_tools() can advertise). The opt-in show_schema tool is not
+# here, because load_extra_tools reserves its name only while the viewer is on.
 BUILTIN_TOOL_TITLES = {
     "search_docs": "Search documentation",
     "health": "Check service health",

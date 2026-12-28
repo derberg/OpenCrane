@@ -42,3 +42,19 @@ def test_unfenced_yaml_documents_stay_yaml(tmp_path):
         ("yaml_content", "apiVersion: v1\nkind: A"),
         ("yaml_content", "apiVersion: v1\nkind: B"),
     ]
+
+
+def test_page_with_front_matter_keeps_its_list(tmp_path):
+    chunks = _chunk(tmp_path, f"{FRONT_MATTER}\n\n# Using\n\n- Restart the gateway first.\n- Then check the logs.\n")
+
+    assert [(c.chunk_type, c.content) for c in chunks] == [
+        ("prose", FRONT_MATTER),
+        ("list_item", "# Using\nRestart the gateway first."),
+        ("list_item", "# Using\nThen check the logs."),
+    ]
+
+
+def test_fenced_yaml_with_a_text_document_stays_yaml(tmp_path):
+    chunks = _chunk(tmp_path, "# T\n\n```yaml\na: 1\nb: 2\n---\nplain words\n```\n")
+
+    assert ("yaml_content", "a: 1\nb: 2") in [(c.chunk_type, c.content) for c in chunks]

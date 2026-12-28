@@ -15,6 +15,9 @@ _COMPONENT_TYPES = (
     "messageBindings",
 )
 
+# Root fields that get chunks of their own, or that every chunk has as metadata.
+_EXTRACTED_ROOT_FIELDS = {"asyncapi", "info", "tags", "servers", "channels", "operations", "components"}
+
 # Component types whose name also gets a metadata key of its own.
 _COMPONENT_NAME_KEYS = {
     "schemas": "schema_name",
@@ -28,7 +31,7 @@ def _named_items(container: Any) -> List[tuple[str, Dict[str, Any]]]:
     which have no content to embed."""
     if not isinstance(container, dict):
         return []
-    return [(str(name), item) for name, item in container.items() if isinstance(item, dict) and item]
+    return [(name, item) for name, item in container.items() if isinstance(item, dict) and item]
 
 
 def _nested_properties(schema: Dict[str, Any]) -> tuple[List[str], Dict[str, Any]] | None:
@@ -38,6 +41,15 @@ def _nested_properties(schema: Dict[str, Any]) -> tuple[List[str], Dict[str, Any
         if _named_items(properties):
             return path, properties
     return None
+
+
+def _reference_name(node: Any, prefix: str) -> str | None:
+    """The name that a local ``$ref`` adds to ``prefix``, or None for any other node."""
+    ref = node.get("$ref") if isinstance(node, dict) else None
+    if not isinstance(ref, str) or not ref.startswith(prefix):
+        return None
+    # RFC 6901 escapes, in a URI fragment.
+    return unquote(ref[len(prefix):]).replace("~1", "/").replace("~0", "~")
 
 
 class AsyncAPITreeWalker(YamlTreeWalker):
@@ -52,8 +64,8 @@ class AsyncAPITreeWalker(YamlTreeWalker):
             source_file: Local file path (Path object or str)
             original_yaml_file: Optional original YAML file path
         """
-        super().__init__(yaml_dict, source_url, source_file, original_yaml_file)
-        self.asyncapi_version = str(yaml_dict.get("asyncapi", "unknown"))
+        super().__init__(self._sanitize_yaml_content(yaml_dict), source_url, source_file, original_yaml_file)
+        self.asyncapi_version = str(self.yaml_dict.get("asyncapi", "unknown"))
 
     @classmethod
     def can_handle(cls, doc: dict) -> bool:
@@ -68,6 +80,14 @@ class AsyncAPITreeWalker(YamlTreeWalker):
             List of Chunk objects with dict or list content
         """
         self.chunks = []
+
+        # The other root fields, such as id and defaultContentType, share one chunk.
+        root_fields = {
+            key: value for key, value in self.yaml_dict.items()
+            if key not in _EXTRACTED_ROOT_FIELDS and value not in (None, "", {}, [])
+        }
+        if root_fields:
+            self._add_chunk(root_fields, "root", "root", "root")
 
         # AsyncAPI 3.x moved the root tags into info.
         for element in ("info", "tags"):
@@ -128,12 +148,8 @@ class AsyncAPITreeWalker(YamlTreeWalker):
             extra = {"operation_id": name}
             if operation.get("action"):
                 extra["operation_action"] = str(operation["action"])
-            channel = operation.get("channel")
-            ref = channel.get("$ref") if isinstance(channel, dict) else None
-            prefix = "#/channels/"
-            if isinstance(ref, str) and ref.startswith(prefix):
-                # RFC 6901 escapes, in a URI fragment.
-                channel_name = unquote(ref[len(prefix):]).replace("~1", "/").replace("~0", "~")
+            channel_name = _reference_name(operation.get("channel"), "#/channels/")
+            if channel_name:
                 extra.update(self._channel_metadata(channel_name))
             self._add_chunk(operation, f"operations.{name}", "operations", "operations", **extra)
 
@@ -164,8 +180,7 @@ class AsyncAPITreeWalker(YamlTreeWalker):
         Returns False, and adds nothing, when the schema stays whole.
         """
         nested = _nested_properties(schema)
-        content = self._sanitize_yaml_content(schema)
-        if nested is None or not self._should_chunk_recursively(content, self._calculate_token_count(content)):
+        if nested is None or not self._should_chunk_recursively(schema, self._calculate_token_count(schema)):
             return False
 
         sub_path, properties = nested
@@ -188,13 +203,18 @@ class AsyncAPITreeWalker(YamlTreeWalker):
         """Name and address of a channel in the root ``channels`` map.
 
         In AsyncAPI 2.x the map key is the address. In AsyncAPI 3.x it is an
-        identifier, and the optional ``address`` field holds the address.
+        identifier, and the optional ``address`` field holds the address. The
+        channel can be a reference to a channel in ``components``.
         """
         if self._is_v2():
             return {"channel_name": name, "channel_address": name}
-        channels = self.yaml_dict.get("channels")
-        channel = channels.get(name) if isinstance(channels, dict) else None
-        address = channel.get("address") if isinstance(channel, dict) else None
+        channel = dict(_named_items(self.yaml_dict.get("channels"))).get(name, {})
+        component_name = _reference_name(channel, "#/components/channels/")
+        if component_name:
+            components = self.yaml_dict.get("components")
+            component_channels = components.get("channels") if isinstance(components, dict) else None
+            channel = dict(_named_items(component_channels)).get(component_name, {})
+        address = channel.get("address")
         return {"channel_name": name, **({"channel_address": str(address)} if address else {})}
 
     def _assign_neighbor_relationships(self) -> None:
@@ -220,10 +240,9 @@ class AsyncAPITreeWalker(YamlTreeWalker):
             content: Chunk content (dict or list)
             breadcrumb_path: Full path in AsyncAPI tree
             logical_parent: Parent path
-            asyncapi_element: Top-level element (info, servers, channels, etc.)
+            asyncapi_element: Top-level element (root, info, servers, channels, etc.)
             **extra_metadata: Additional metadata fields
         """
-        content = self._sanitize_yaml_content(content)
         metadata = {
             "source_url": self.source_url,
             "breadcrumb_path": breadcrumb_path,

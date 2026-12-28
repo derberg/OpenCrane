@@ -11,7 +11,7 @@ from opencrane.rag.services.code_chunker import CodeChunkingStrategy
 from opencrane.rag.services.yaml_chunker import YamlChunkingStrategy
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.metadata_helpers import is_asyncapi_spec, is_json_schema
-from opencrane.walkers import AsyncAPITreeWalker, JsonSchemaTreeWalker, YamlTreeWalker
+from opencrane.walkers import AsyncAPITreeWalker, JsonSchemaTreeWalker, OpenAPITreeWalker, YamlTreeWalker
 
 pytestmark = pytest.mark.unit
 
@@ -136,6 +136,21 @@ class TestVersion3:
         assert metadata["channel_name"] == "reply/to"
         assert "channel_address" not in metadata
 
+    def test_channel_reference_gets_the_address_of_the_component(self):
+        chunks = _walk({
+            "asyncapi": "3.0.0",
+            "channels": {
+                "signedUp": {"$ref": "#/components/channels/user~1signedup"},
+                "unknown": {"$ref": "#/components/channels/missing"},
+            },
+            "operations": {"onSignUp": {"action": "receive", "channel": {"$ref": "#/channels/signedUp"}}},
+            "components": {"channels": {"user/signedup": {"address": "user.signedup"}}},
+        })
+        for path in ("channels.signedUp", "operations.onSignUp"):
+            assert chunks[path].metadata["channel_name"] == "signedUp"
+            assert chunks[path].metadata["channel_address"] == "user.signedup"
+        assert "channel_address" not in chunks["channels.unknown"].metadata
+
     def test_operation_reference_has_no_channel(self):
         metadata = _walk(SPEC_V3)["operations.external"].metadata
         assert not {"operation_action", "channel_name", "channel_address"} & metadata.keys()
@@ -205,6 +220,41 @@ def test_original_yaml_file_is_recorded():
     chunks = _walk(SPEC_V3, source_file="events.md", original_yaml_file="events.yaml")
     assert chunks["info"].metadata["original_yaml_file"] == "events.yaml"
     assert chunks["info"].source_file == "events.md"
+
+
+def test_other_root_fields_share_one_chunk():
+    root_fields = {
+        "id": "urn:example:accounts",
+        "defaultContentType": "application/json",
+        "externalDocs": {"url": "https://example.com"},
+        "x-team": "accounts",
+    }
+    chunks = _walk({**SPEC_V2, **root_fields, "x-empty": None})
+    assert chunks["root"].content == root_fields
+    assert chunks["root"].metadata["asyncapi_element"] == "root"
+    assert "root" not in _walk(SPEC_V2)
+
+
+@pytest.mark.parametrize("walker, text, path, keys", [
+    (
+        AsyncAPITreeWalker,
+        "asyncapi: 3.0.0\ncomponents:\n  schemas:\n    Switch:\n      properties:\n"
+        "        off: {type: string}\n        name: {type: string}\n        2024-01-01: {type: string}\n        ~: {type: string}\n",
+        "components.schemas.Switch",
+        {"false", "name", "2024-01-01", "null"},
+    ),
+    (
+        OpenAPITreeWalker,
+        "openapi: 3.0.0\npaths:\n  /accounts:\n    get:\n      responses:\n"
+        "        200: {description: OK}\n        default: {description: Error}\n",
+        "paths./accounts.get",
+        {"200", "default"},
+    ),
+])
+def test_yaml_keys_that_are_not_strings(walker, text, path, keys):
+    chunks = {c.metadata["breadcrumb_path"]: c for c in walker(yaml.safe_load(text), URL).walk()}
+    content = chunks[path].content
+    assert set(content.get("properties") or content["responses"]) == keys
 
 
 class TestDetection:

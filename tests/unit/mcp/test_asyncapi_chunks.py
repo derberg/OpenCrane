@@ -1,7 +1,7 @@
 """How the MCP server shows ``asyncapi_spec`` chunks."""
 
 import json
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
 
@@ -45,6 +45,31 @@ async def test_yaml_definition_shows_list_content_as_yaml(chunk_type):
     with patch.object(server, "get_milvus_service", return_value=milvus):
         result = await get_yaml_definition({"chunk_id": "c1"})
     assert "# Location: tags\n\n- name: accounts\n" in result[0].text
+
+
+@pytest.mark.anyio
+async def test_search_keeps_the_metadata_block():
+    # A project walker can emit asyncapi_spec chunks with a section anchor.
+    row = {
+        "chunk_id": "c1",
+        "chunk_type": "asyncapi_spec",
+        "content": json.dumps({"summary": "A user signed up"}),
+        "metadata_json": json.dumps({
+            "breadcrumb_path": "operations.onSignUp",
+            "logical_parent": "operations",
+            "neighbor_chunks": ["c2"],
+            "section_anchor": "events",
+        }),
+        "source_file": "events.md",
+        "distance": 1.0,
+    }
+    with patch.object(server, "rank_chunks", AsyncMock(return_value=[row])):
+        text = (await server._search_documentation_impl({"query": "sign up"}))[0].text
+    metadata = text[text.index("Metadata:"):text.index("Content:")]
+    assert "  Location: operations.onSignUp" in metadata
+    assert "  Section Anchor: events" in metadata
+    assert "  Parent: operations" in metadata
+    assert "  Siblings: 1 chunks" in metadata
 
 
 def test_asyncapi_chunks_enable_the_yaml_tool():

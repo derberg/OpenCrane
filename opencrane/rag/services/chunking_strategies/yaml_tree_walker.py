@@ -2,6 +2,7 @@
 
 from abc import ABC, abstractmethod
 from typing import List, Dict, Any
+import json
 import uuid
 from datetime import datetime, date
 from opencrane.shared.models.chunk import Chunk
@@ -42,24 +43,37 @@ class YamlTreeWalker(ABC):
     def _sanitize_yaml_content(content: Any) -> Any:
         """Sanitize YAML content for JSON serialization.
         
-        Converts datetime objects to ISO format strings to prevent
-        JSON serialization errors.
+        Converts datetime objects to ISO format strings, and map keys to
+        strings, to prevent JSON serialization errors. YAML reads an unquoted
+        ``200`` or ``off`` key as a number or a boolean.
         
         Args:
             content: YAML content (dict, list, or primitive)
             
         Returns:
-            Sanitized content with datetime objects converted to strings
+            Sanitized content with datetime objects and map keys converted to strings
         """
         if isinstance(content, (datetime, date)):
             return content.isoformat()
         elif isinstance(content, dict):
-            return {k: YamlTreeWalker._sanitize_yaml_content(v) for k, v in content.items()}
+            return {
+                YamlTreeWalker._key_to_string(k): YamlTreeWalker._sanitize_yaml_content(v)
+                for k, v in content.items()
+            }
         elif isinstance(content, list):
             return [YamlTreeWalker._sanitize_yaml_content(item) for item in content]
         else:
             return content
-    
+
+    @staticmethod
+    def _key_to_string(key: Any) -> str:
+        """Write a YAML map key the way JSON writes it, so ``off`` becomes ``false``."""
+        if isinstance(key, str):
+            return key
+        if key is None or isinstance(key, bool):
+            return json.dumps(key)
+        return str(key)
+
     @classmethod
     @abstractmethod
     def can_handle(cls, doc: dict) -> bool:

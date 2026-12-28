@@ -506,7 +506,7 @@ class Config(OpenCraneConfig):
     ]
 ```
 
-The built-in AsyncAPI walker is an exception to the list order. When your walker also accepts an AsyncAPI document, your walker processes it, even when yours is later in the list. A project with its own AsyncAPI walker therefore keeps its chunks. Search results show these chunks as YAML with location comments, and `get_yaml_definition` returns them. To use the built-in walker instead, remove yours from the list.
+The built-in AsyncAPI walker is an exception to the list order. When your walker also accepts an AsyncAPI document, your walker processes it, even when yours is later in the list. A project with its own AsyncAPI walker therefore keeps its chunks. The exception does not cover a block whose opening fence has text after the language, such as a title. The code strategy sends that block to the built-in walker. To have your walker process the block, remove that text. Search results show these chunks as YAML with location comments, and `get_yaml_definition` returns them. To use the built-in walker instead, remove yours from the list.
 
 ### 3. (Optional) Document the chunk type in OpenCrane
 

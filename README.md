@@ -303,16 +303,16 @@ The command accepts the following flags:
 |---|---|
 | `--chunks-file {PATH}` | Input chunks JSON file. Overrides the `AI_DOCS_CHUNKS_FILE` environment variable. |
 | `--embeddings-file {PATH}` | Output embeddings JSON file. Overrides the `AI_DOCS_EMBEDDINGS_FILE` environment variable. |
-| `--force` | Regenerates the embeddings even when the chunks, the model, and the document prompt are unchanged. A changed query prompt needs no `--force`: a skipped run still writes it to the embeddings file. |
+| `--force` | Regenerates the embeddings even when the chunks, the model, the document prompt, and the version of the embedded text are unchanged. A changed query prompt needs no `--force`: a skipped run still writes it to the embeddings file. |
 
 #### Index the embeddings in Milvus with `opencrane index`
 
 The `opencrane index` command loads the chunks and their embeddings into Milvus. By default, it reads them from `.opencrane/chunks.json` and `.opencrane/embeddings.json`.
 
 > [!CAUTION]
-> The command deletes and rebuilds the collection in the following cases: the collection has a different vector size, it lacks fields that this OpenCrane version needs, or it records a different embedding model or prompt than the embeddings file. Searches fail until the rebuild finishes. First, check that the embeddings come from the model you want to serve.
+> The command deletes and rebuilds the collection in the following cases: the collection has a different vector size, it lacks fields that this OpenCrane version needs, or it records a different embedding model, prompt, or version of the embedded text than the embeddings file. The version differs once after an upgrade from OpenCrane 0.43 or earlier, when your documentation has tree walker chunks, such as OpenAPI operations. Searches fail until the rebuild finishes. First, check that the embeddings come from the model you want to serve.
 
-The command records the embedding model, the document prompt, the query prompt, and the vector size in the collection. The MCP server reads them, so it embeds queries the same way as the indexed chunks. See [Embedding settings in the index](docs/embeddings.md#embedding-settings-in-the-index).
+The command records the embedding model, the document prompt, the query prompt, the vector size, and the version of the embedded text in the collection. The MCP server reads the model and the prompts, so it embeds queries the same way as the indexed chunks. See [Embedding settings in the index](docs/embeddings.md#embedding-settings-in-the-index).
 
 The command has the following syntax:
 

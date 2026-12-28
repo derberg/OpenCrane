@@ -10,11 +10,12 @@ import logging
 import os
 import re
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Dict, Optional, Iterable, Tuple
 
 from opencrane.shared.config import get_config
+from opencrane.shared.utils.search_text import search_text
 
 try:
     from rank_bm25 import BM25Okapi
@@ -80,6 +81,8 @@ class KeywordDoc:
     chunk_type: str
     metadata_json: str
     token_count: int = 0
+    # What BM25 indexes: the terms of the content, and of the path of a tree walker chunk.
+    tokens: List[str] = field(default_factory=list)
 
 
 class KeywordSearchService:
@@ -93,7 +96,6 @@ class KeywordSearchService:
     def __init__(self, chunks: Optional[List[Dict]] = None, chunks_path: Optional[Path] = None):
         self._bm25: Optional[BM25Okapi] = None
         self._docs: List[KeywordDoc] = []
-        self._tokenized_corpus: List[List[str]] = []
         self._chunks = chunks
         self._chunks_path = chunks_path or Path(os.environ.get("AI_DOCS_CHUNKS_FILE", ".opencrane/chunks.json"))
         # Resolved once so documents and queries always share the same tokenizer
@@ -144,7 +146,7 @@ class KeywordSearchService:
             try:
                 # chunk_id may not exist in rag-chunks.json; fallback to synthetic id
                 chunk_id = ch.get("chunk_id") or f"doc_{idx}"
-                content = ch.get("content", "")
+                raw_content = content = ch.get("content", "")
                 # Convert non-string content to string for tokenization
                 if isinstance(content, (dict, list)):
                     content = json.dumps(content, ensure_ascii=False)
@@ -156,16 +158,15 @@ class KeywordSearchService:
                 metadata = ch.get("metadata") or {}
                 metadata_json = json.dumps(metadata, ensure_ascii=False)
                 token_count = ch.get("token_count") or 0
-                docs.append(KeywordDoc(chunk_id, content, source_file, source_name, chunk_type, metadata_json, token_count))
+                docs.append(KeywordDoc(chunk_id, content, source_file, source_name, chunk_type, metadata_json, token_count,
+                                       self._tokenize(search_text(content, raw_content, metadata))))
             except Exception:  # pragma: no cover - skip malformed
                 continue
 
-        tokenized = [self._tokenize(d.content) for d in docs]
-        self._bm25 = BM25Okapi(tokenized)
+        self._bm25 = BM25Okapi([d.tokens for d in docs])
         self._docs = docs
-        self._tokenized_corpus = tokenized
 
-    def search(
+    def _top_docs(
         self,
         query: str,
         limit: int = 5,
@@ -173,7 +174,8 @@ class KeywordSearchService:
         source_files: Optional[List[str]] = None,
         source_names: Optional[List[str]] = None,
         metadata_contains: Optional[List[str]] = None,
-    ) -> List[Dict]:
+    ) -> List[Tuple[KeywordDoc, float]]:
+        """The best chunks for *query* that pass the filters, with their scores."""
         bm25, docs = self._ensure_index()
 
         tokens = self._tokenize(query)
@@ -196,12 +198,19 @@ class KeywordSearchService:
                         return False
             return True
 
-        results: List[Dict] = []
+        top: List[Tuple[KeywordDoc, float]] = []
         for i in ranked:
-            doc = docs[i]
-            if not _passes_filters(doc):
+            if not _passes_filters(docs[i]):
                 continue
-            results.append({
+            top.append((docs[i], float(scores[i])))
+            if len(top) >= limit:
+                break
+        return top
+
+    def search(self, query: str, limit: int = 5, **filters) -> List[Dict]:
+        """Return the best chunks for *query*. The filters are those of ``_top_docs``."""
+        return [
+            {
                 "chunk_id": doc.chunk_id,
                 "content": doc.content,
                 "source_file": doc.source_file,
@@ -210,12 +219,10 @@ class KeywordSearchService:
                 "metadata_json": doc.metadata_json,
                 "token_count": doc.token_count,
                 # Use a unified key name for score compatibility with vector results
-                "distance": float(scores[i]),
-            })
-            if len(results) >= limit:
-                break
-
-        return results
+                "distance": score,
+            }
+            for doc, score in self._top_docs(query, limit, **filters)
+        ]
 
     def matches_every_term(self, query: str, **filters) -> bool:
         """Return whether one of the best keyword hits holds every term of *query*.
@@ -226,4 +233,4 @@ class KeywordSearchService:
         terms = set(self._tokenize(query))
         if not terms:
             return False
-        return any(terms <= set(self._tokenize(hit["content"])) for hit in self.search(query, **filters))
+        return any(terms <= set(doc.tokens) for doc, _ in self._top_docs(query, **filters))

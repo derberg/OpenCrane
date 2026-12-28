@@ -27,6 +27,7 @@ class EmbeddingsFile(BaseModel):
     chunks_sha256: str = Field(..., description="SHA-256 of rag-chunks.json used")
     document_prompt: str = Field("", description="Document prompt prepended to each chunk before encoding")
     query_prompt: str = Field("", description="Query prompt the server must apply to search queries")
+    text_format: int = Field(1, description="Version of the embedded text (see shared/utils/search_text.py)")
     embeddings: List[EmbeddingRecord] = Field(..., description="List of embedding records")
 
 

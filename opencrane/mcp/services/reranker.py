@@ -19,6 +19,7 @@ Register a custom reranker on ``OpenCraneConfig.reranker``, or set the
 ``RERANKER_MODEL`` environment variable to use the built-in :class:`CrossEncoderReranker`.
 """
 
+import json
 import logging
 import threading
 import time
@@ -27,6 +28,7 @@ from typing import Any
 import yaml
 
 from opencrane.shared.config import get_config, remote_code_error, resolve_trust_remote_code
+from opencrane.shared.utils.search_text import search_text
 
 logger = logging.getLogger(__name__)
 
@@ -36,13 +38,21 @@ _LOAD_RETRY_SECONDS = 300
 def candidate_text(candidate: dict) -> str:
     """Return the text of a search candidate as a string.
 
-    Search backends always return ``content`` as a string. The dict/list branch
-    is defensive: it dumps structured content as YAML if a caller passes it.
+    Search backends always return ``content`` as a string, and the content of a
+    tree walker chunk as JSON. That chunk gets its path on top, as in the other
+    search stages. The dict/list branch is defensive: it dumps structured
+    content as YAML if a caller passes it.
     """
     content = candidate.get("content", "")
     if isinstance(content, (dict, list)):
         return yaml.dump(content, default_flow_style=False, allow_unicode=True)
-    return str(content)
+    text = str(content)
+    if not text.startswith(("{", "[")):
+        return text
+    try:
+        return search_text(text, json.loads(text), json.loads(candidate.get("metadata_json") or "{}"))
+    except json.JSONDecodeError:
+        return text
 
 
 class CrossEncoderReranker:

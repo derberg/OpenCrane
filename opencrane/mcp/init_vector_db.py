@@ -11,6 +11,7 @@ from opencrane.mcp.services.embeddings import EmbeddingService
 from opencrane.shared.config import get_config
 from opencrane.shared.models.vector_chunk import DEFAULT_EMBEDDING_DIM, VectorChunk
 from opencrane.shared.logging_config import setup_logging
+from opencrane.shared.utils.search_text import PLAIN_TEXT_FORMAT
 
 # Scalar columns added so the MCP server can serve chunk lookups from Milvus
 # instead of an in-memory copy of the corpus. Collections created before these
@@ -19,9 +20,9 @@ _REQUIRED_FIELDS = {"list_id", "table_id", "clause_id", "parent_chunk_id"}
 
 logger = logging.getLogger(__name__)
 
-# Recorded settings that change how queries must be embedded. A collection that
-# recorded different values is rebuilt so the server reads the current ones.
-_EMBEDDING_SETTING_KEYS = ("model", "document_prompt", "query_prompt")
+# Recorded settings that change the vectors or how queries must be embedded. A
+# collection that recorded different values is rebuilt.
+_EMBEDDING_SETTING_KEYS = ("model", "document_prompt", "query_prompt", "text_format")
 
 
 def _embedding_metadata(embeddings, dim: int) -> dict:
@@ -36,12 +37,17 @@ def _embedding_metadata(embeddings, dim: int) -> dict:
         query_prompt = embeddings.query_prompt
     else:
         query_prompt = get_config().embedding_query_prompt or ""
-    return {
+    metadata = {
         "model": embeddings.model,
         "document_prompt": embeddings.document_prompt,
         "query_prompt": query_prompt,
         "dim": dim,
     }
+    # Left out for the first format, so a collection from before the formats
+    # existed counts as unchanged when its text did not change.
+    if embeddings.text_format != PLAIN_TEXT_FORMAT:
+        metadata["text_format"] = embeddings.text_format
+    return metadata
 
 
 def _changed_settings(recorded: dict, metadata: dict) -> list:

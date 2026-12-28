@@ -11,6 +11,7 @@ from opencrane.mcp.services.embeddings import EmbeddingService
 from opencrane.shared.config import get_config
 from opencrane.shared.logging_config import setup_logging
 from opencrane.shared.utils.embedding_prompts import resolve_document_prompt, resolve_query_prompt
+from opencrane.shared.utils.search_text import text_format
 
 logger = logging.getLogger(__name__)
 
@@ -55,11 +56,12 @@ def _effective_model(embeddings_file: Path) -> str:
 
 
 def _embeddings_up_to_date(chunks_file: Path, embeddings_file: Path, model: Optional[str] = None) -> bool:
-    """Check if embeddings were already generated from the current chunks file, model and document prompt.
+    """Check if embeddings were already generated from the current chunks file, model, document prompt and text format.
 
     *model* defaults to :func:`_effective_model`. The prompt compared is the
     effective one for that model, so a new default prompt (from the model or the
-    known-model table) re-embeds too.
+    known-model table) re-embeds too. So does an embeddings file whose text an
+    older version prepared without the paths of the tree walker chunks.
     """
     if not embeddings_file.exists():
         return False
@@ -73,6 +75,7 @@ def _embeddings_up_to_date(chunks_file: Path, embeddings_file: Path, model: Opti
             # not is taken to match.
             and data.get("model", model) == model
             and data.get("document_prompt", "") == resolve_document_prompt(model_name=model)
+            and data.get("text_format", 1) == text_format(json.loads(chunks_file.read_text(encoding="utf-8")))
         )
     except Exception:
         return False
@@ -136,7 +139,7 @@ def main(chunks_file=None, embeddings_file=None, force=False):
 
     model = _effective_model(embeddings_file)
     if not force and _embeddings_up_to_date(chunks_file, embeddings_file, model):
-        logger.info("⊘ Skipping embedding generation: chunks, model and document prompt unchanged since last run")
+        logger.info("⊘ Skipping embedding generation: chunks, model, document prompt and text format unchanged since last run")
         logger.info("  To force regeneration, use: --force")
         _sync_query_prompt(embeddings_file)
         return

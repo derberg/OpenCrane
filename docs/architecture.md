@@ -168,6 +168,8 @@ The `HYBRID_FUSION` environment variable selects how hybrid search merges the re
 
 A change to any `HYBRID_*` variable needs a server restart but no re-indexing.
 
+A tree walker chunk stores the body of an element, and the name of the element is only in its `breadcrumb_path`. Semantic search, keyword search, and the built-in reranker therefore read that path together with the content.
+
 The BM25 index uses the `simple` tokenizer by default. This tokenizer lowercases text and splits it on every character that is not a letter, a digit, or an underscore, so `5.4.1` and `4.5.1` produce the same tokens. To keep dotted and hyphenated identifiers as one token, set the `BM25_TOKENIZER` environment variable to `identifier`. This tokenizer also emits the parts of each identifier, so a query for `gtp` still matches `GTP-U`. A change of tokenizer needs a server restart but no re-indexing.
 
 By default, semantic and hybrid search return the closest chunks even when the documentation does not answer the query. To return no results in that case, set the `SEMANTIC_MIN_SCORE` environment variable to a cosine similarity from `-1` to `1`. When the best chunk scores lower, the tool answers `No results found.`. The server keeps the results when one of the best keyword matches contains every word of the query, because exact identifiers score low in semantic search. The cutoff does not remove single results, and it does not apply to `keyword` search.

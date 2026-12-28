@@ -235,8 +235,9 @@ The server builds the document from its chunks in the index, so the tree has the
 - An OpenAPI document shows its endpoints and schemas. For its other parts, such as servers and security schemes, use `get_yaml_definition`.
 - An endpoint does not show parameters that the source declares for the whole path.
 - An object that OpenCrane split into several chunks shows only its type and its fields, without its description, its list of required fields, and its other keywords. The tree shows a note on such an object.
-- In a CRD, a nested field can appear at the wrong level when OpenCrane split it into several chunks. This happens only when the field is named `items` or has a dot in its name.
-- Two documents of the same kind and version on one page can appear as one. The tool then shows a warning, and the requested chunk keeps its own content.
+- In a CRD, a field can appear at the wrong level when OpenCrane split it into several chunks. This happens only when the field is named `items` or has a dot in its name.
+- Two documents of the same kind and version on one page can appear as one. When the two documents have different content at the same path, the tool shows a warning, and the requested chunk keeps its own content.
+- An OpenAPI 2.0 (Swagger) document shows its endpoints, but not its schemas.
 
 The result also has the whole document in `structuredContent`, which can be large. The MCP Apps specification says that clients do not add `structuredContent` to the model context, but a client without MCP Apps can still do so.
 

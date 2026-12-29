@@ -83,7 +83,7 @@ def main(config=None):
         # stays with its source instead of being keyed by repository name.
         manual_entries = []
 
-        # The manual source that owns each path key and each repository of this
+        # The manual or local source that owns each path key and each repository of this
         # organization, in lower case. Read before the filters and the fetch
         # below, so a source that they skip or that fails keeps its files.
         path_key_owners = {}
@@ -91,9 +91,10 @@ def main(config=None):
         for path_key, source_config in source_mapping.get_all_sources().items():
             if not (source_config.get("manual") or source_config.get("local")):
                 continue
-            owned = (parse_github_url(source_config.get("url") or "")
-                     if source_config.get("type", "github") == "github" else None)
-            if owned == (config.org_name, current_repo_name):
+            url = source_config.get("url") or ""
+            is_github = source_config.get("type", "github") == "github" and "github.com" in url
+            owned = parse_github_url(url) if is_github else None
+            if owned == (config.org_name, current_repo_name) and not source_config.get("local"):
                 continue  # the self-reference is skipped below, so it owns nothing
             path_key_owners[path_key.lower()] = path_key
             if owned and owned[0].lower() == (config.org_name or "").lower():
@@ -159,7 +160,7 @@ def main(config=None):
         for repo in repos:
             owner = repo_owners.get(repo.name.lower()) or path_key_owners.get(repo.name.lower())
             if owner:
-                logger.info(f"Skipping auto-discovered {repo.name}: the manual source {owner} replaces it")
+                logger.info(f"Skipping auto-discovered {repo.name}: the source {owner} replaces it")
             else:
                 auto_repos.append(repo)
         all_repos = [(repo, None) for repo in auto_repos] + manual_entries

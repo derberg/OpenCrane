@@ -670,6 +670,7 @@ class TestFetchDocsGitHub:
     @pytest.mark.parametrize("path_key, source, fetch_repo", [
         ("tsr", {"url": "https://example.com/llms-full.txt", "type": "llmstxt", "manual": True}, ""),
         ("tsr", {"local": True}, ""),
+        ("tsr", {"local": True, "docs_path": "guides", "url": "https://github.com/myorg/opencrane"}, ""),
         ("engine", {"url": "https://github.com/myorg/tsr", "manual": True, "docs_path": "docs/engine"}, "tsr"),
     ])
     def test_auto_discovery_skips_a_repo_that_a_skipped_source_owns(self, tmp_path, path_key, source, fetch_repo):

@@ -218,6 +218,62 @@ def test_endpoint_cannot_name_an_unlisted_skill(project):
         _endpoint()
 
 
+# --- The skills folder of a package ---------------------------------------------------
+
+
+@pytest.fixture
+def skills_dir(project, monkeypatch):
+    """Point the server at a folder with the skills ``a`` and ``b``, which config.yaml does not list."""
+    def write(**config):
+        folder = project(names=("b", "a"), **config)
+        (folder / ".hidden").mkdir()
+        (folder / "notes.txt").write_text("not a skill", encoding="utf-8")
+        monkeypatch.setenv("OPENCRANE_SKILLS_DIR", str(folder))
+        return folder
+
+    return write
+
+
+def test_skills_dir_replaces_the_list_in_config(skills_dir):
+    skills_dir(skills={"missing": None})
+    assert [(skill.name, skill.sources) for skill in sk.load_project_skills()] == [("a", ()), ("b", ())]
+
+
+def test_missing_skills_dir_serves_nothing(project, tmp_path, monkeypatch):
+    project(skills={"docs": None})
+    monkeypatch.setenv("OPENCRANE_SKILLS_DIR", str(tmp_path / "none"))
+    assert sk.load_project_skills() == []
+
+
+def test_empty_skills_dir_variable_uses_config(project, monkeypatch):
+    project(skills={"docs": None})
+    monkeypatch.setenv("OPENCRANE_SKILLS_DIR", "")
+    assert [skill.name for skill in sk.load_project_skills()] == ["docs"]
+
+
+def test_skills_dir_is_validated(skills_dir):
+    (skills_dir() / "a" / "run.sh").write_text("ls", encoding="utf-8")
+    with pytest.raises(sk.SkillConfigError, match="not an instruction file"):
+        sk.load_project_skills()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("config, expected", [
+    ({}, None),
+    ({"auth": {"type": "none"}}, None),
+    ({"auth": {"type": "none", "skills": ["a"]}}, ["a"]),
+])
+async def test_open_endpoint_serves_only_named_skills_of_the_skills_dir(skills_dir, config, expected):
+    skills_dir(**config)
+    assert await _served(_endpoint()) == expected
+
+
+def test_endpoint_cannot_name_a_skill_missing_from_the_skills_dir(skills_dir):
+    skills_dir(auth={"type": "none", "skills": ["docs"]})
+    with pytest.raises(sk.SkillConfigError, match="OPENCRANE_SKILLS_DIR folder .* does not contain"):
+        _endpoint()
+
+
 # --- The source policy ---------------------------------------------------------------
 
 

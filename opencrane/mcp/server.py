@@ -2591,9 +2591,16 @@ def _code_block_text(chunk: dict, titles: set[str] | None = None) -> str:
     """
     content = str(chunk.get("content", ""))
     meta = chunk["metadata"]
-    if chunk.get("chunk_type") == "yaml_content":
-        return f"```yaml\n{content.rstrip()}\n```"
     breadcrumb = meta.get("breadcrumb_path")
+    if chunk.get("chunk_type") == "yaml_content":
+        if meta.get("yaml_caption"):
+            start = content.find("\n\n```")
+            if start != -1:
+                content = content[start + 2:]
+                if titles is not None and breadcrumb and breadcrumb.split(" > ")[-1] not in titles:
+                    return f"Location: {breadcrumb}\n{content}"
+                return content
+        return f"```yaml\n{content.rstrip()}\n```"
     if breadcrumb or meta.get("code_caption"):
         start = content.find("\n\n```")
         if start != -1:

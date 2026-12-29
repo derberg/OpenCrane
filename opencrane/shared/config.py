@@ -60,6 +60,22 @@ def _score_env(name: str) -> Optional[float]:
     return value
 
 
+# Values accepted by YAML_DEDUP_K8S_SCHEMAS.
+YAML_DEDUP_K8S_MODES = ("off", "per-source", "global")
+
+
+def _k8s_dedup_env(name: str) -> str:
+    """Read YAML_DEDUP_K8S_SCHEMAS: false/off, per-source (default), or true/global."""
+    raw = os.getenv(name, "").strip().lower()
+    if not raw or raw in ("per-source", "per_source"):
+        return "per-source"
+    if raw in ("false", "off", "0", "no"):
+        return "off"
+    if raw in ("true", "global", "1", "yes"):
+        return "global"
+    raise ValueError(f"{name} must be false, per-source, or global (true), got {raw!r}")
+
+
 def _dtype_env(name: str) -> str:
     """Read EMBEDDING_DTYPE, rejecting values outside EMBEDDING_DTYPES."""
     value = os.getenv(name, "").strip().lower() or "float32"
@@ -117,10 +133,14 @@ class Config:
     # Chunker configuration
     yaml_crd_threshold_tokens: int = field(default_factory=lambda: int(os.getenv("YAML_CRD_THRESHOLD_TOKENS", "1000")))
     yaml_tree_chunking_enabled: bool = field(default_factory=lambda: os.getenv("YAML_TREE_CHUNKING_ENABLED", "true").lower() == "true")
+    # Deduplicate repeated standard Kubernetes schemas across CRDs: "per-source" (default), "global", or "off"
+    yaml_dedup_k8s_schemas: str = field(default_factory=lambda: _k8s_dedup_env("YAML_DEDUP_K8S_SCHEMAS"))
     # Prose chunking: deepest heading level that starts a new chunk (3 = #, ##, ###)
     prose_split_heading_depth: int = field(default_factory=lambda: int(os.getenv("PROSE_SPLIT_HEADING_DEPTH", "3")))
     # Prose chunking: token cap per chunk; oversized sections split at paragraph/line boundaries (0 = off)
     prose_max_chunk_tokens: int = field(default_factory=lambda: int(os.getenv("PROSE_MAX_CHUNK_TOKENS", "0")))
+    # Prose/list chunking: minimum token target; smaller chunks merge with a neighbor in the same section (0 = off)
+    prose_min_chunk_tokens: int = field(default_factory=lambda: int(os.getenv("PROSE_MIN_CHUNK_TOKENS", "0")))
     # Prose chunking: emit sections that hold only a heading instead of dropping them
     prose_keep_heading_only_sections: bool = field(default_factory=lambda: os.getenv("PROSE_KEEP_HEADING_ONLY_SECTIONS", "false").lower() == "true")
     default_output_format: str = field(default_factory=lambda: os.getenv("DEFAULT_OUTPUT_FORMAT", "json"))

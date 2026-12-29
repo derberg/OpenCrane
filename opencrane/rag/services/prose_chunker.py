@@ -100,6 +100,7 @@ class ProseChunkingStrategy(ProcessingStrategy):
         config = get_config()
         self._split_depth = config.prose_split_heading_depth
         self._max_tokens = config.prose_max_chunk_tokens
+        self._min_tokens = config.prose_min_chunk_tokens
         self._keep_heading_only = config.prose_keep_heading_only_sections
         
         # Get text content
@@ -150,8 +151,86 @@ class ProseChunkingStrategy(ProcessingStrategy):
         # Save final chunk
         if self._current_chunk.strip():
             self._flush(source_file, chunks)
-        
+
+        if self._min_tokens > 0 and len(chunks) > 1:
+            chunks = self._merge_small_chunks(chunks, source_file)
+
         return chunks
+
+    @staticmethod
+    def _join_chunk_text(first: str, second: str) -> str:
+        """Join two prose chunks, avoiding a duplicated repeated leading heading."""
+        first_line = first.split('\n', 1)[0].strip()
+        second_lines = second.split('\n')
+        if _HEADING_LINE_RE.match(first_line) and second_lines[0].strip() == first_line:
+            rest = '\n'.join(second_lines[1:]).lstrip('\n')
+            return f"{first}\n\n{rest}" if rest else first
+        return f"{first}\n\n{second}"
+
+    def _can_merge(self, first: Chunk, second: Chunk) -> bool:
+        """True when *second* can merge into *first* without crossing page or size limits."""
+        if first.metadata.get("source_url") != second.metadata.get("source_url"):
+            return False
+        second_first_line = second.content.split('\n', 1)[0].strip()
+        if _heading_level(second_first_line) == 1:
+            return False
+        if self._max_tokens > 0:
+            joined = self._join_chunk_text(first.content, second.content)
+            if get_token_count(joined) > self._max_tokens:
+                return False
+        return True
+
+    def _combine_chunks(self, first: Chunk, second: Chunk, source_file: Path) -> Chunk:
+        """Return a new prose chunk combining *first* and *second*."""
+        from opencrane.rag.services.utils.chunk_id_generator import generate_unique_chunk_id
+
+        content = self._join_chunk_text(first.content, second.content)
+        metadata = dict(first.metadata)
+        chunk = Chunk(
+            chunk_id=generate_unique_chunk_id(
+                content=content,
+                source_file=str(source_file),
+                chunk_type="prose",
+                metadata=metadata,
+            ),
+            content=content,
+            source_file=str(source_file),
+            chunk_type="prose",
+            metadata=metadata,
+            token_count=get_token_count(content),
+        )
+        chunk._preceding_headings = list(first._preceding_headings)
+        return chunk
+
+    def _merge_small_chunks(self, chunks: List[Chunk], source_file: Path) -> List[Chunk]:
+        """Merge prose chunks below ``_min_tokens`` with their neighbor in the same page/section."""
+        # Pass 1: merge small chunks forward into the following neighbor.
+        forward: List[Chunk] = []
+        i = 0
+        while i < len(chunks):
+            current = chunks[i]
+            while (
+                current.token_count < self._min_tokens
+                and i + 1 < len(chunks)
+                and self._can_merge(current, chunks[i + 1])
+            ):
+                i += 1
+                current = self._combine_chunks(current, chunks[i], source_file)
+            forward.append(current)
+            i += 1
+
+        # Pass 2: merge any remaining small tail chunk backward into its preceding neighbor.
+        merged: List[Chunk] = []
+        for chunk in forward:
+            if (
+                merged
+                and chunk.token_count < self._min_tokens
+                and self._can_merge(merged[-1], chunk)
+            ):
+                merged[-1] = self._combine_chunks(merged[-1], chunk, source_file)
+            else:
+                merged.append(chunk)
+        return merged
 
     def _flush(self, source_file: Path, chunks: List[Chunk]) -> None:
         """Emit the accumulated section as one or more chunks, then reset it.

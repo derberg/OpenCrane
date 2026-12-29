@@ -1138,6 +1138,8 @@ The following rules apply when you pack:
 - The command leaves out a skill with `sources` and logs a warning with its name. A package has no source policy, so every user could read that skill.
 - The command does not pack hidden files or skills that `.opencrane/config.yaml` does not list.
 
+A package with skills does not start when `uv` installs it with the link mode `symlink`, because OpenCrane does not read skills through symbolic links. The default link modes of `uv` work.
+
 To serve the packed skills over HTTP, set `OPENCRANE_SKILLS_DIR` together with the paths of the other package data. In the following command, `{DATA_DIRECTORY}` is the `data` folder of the installed package, for example `.venv/lib/python3.12/site-packages/my_docs_mcp/data`:
 
 ```bash

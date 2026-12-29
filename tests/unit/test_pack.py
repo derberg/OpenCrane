@@ -550,6 +550,16 @@ def test_repack_drops_a_skill_that_is_no_longer_listed(skills_project):
 
 
 @pytest.mark.unit
+def test_repack_under_another_name_drops_the_earlier_skills(skills_project):
+    skills_project({"docs": None, "old": None}, names=("docs", "old"))
+    pack(name="earlier-mcp")
+    skills_project({"docs": None}, names=())
+    output_dir, _ = pack(name="test-mcp")
+    assert not (output_dir / "earlier_mcp" / "data" / "skills").exists()
+    assert _packed_files(output_dir) == ["docs/SKILL.md", "docs/references/a.md"]
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize("listed, expected", [({"docs": None}, ["docs"]), (None, [])])
 def test_packed_server_serves_only_its_own_skills(
     skills_project, tmp_path_factory, monkeypatch, listed, expected

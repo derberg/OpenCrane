@@ -177,10 +177,12 @@ def pack(
     shutil.copytree(milvus_db, packed_db)
     shutil.copy2(chunks_json, data_dir / "chunks.json")
 
+    # An earlier pack under another --name left its skills in another module folder.
+    for earlier_skills in output.glob("*/data/skills"):
+        _remove(earlier_skills)
     # Write the validated content instead of copying the folder, which can also
     # hold hidden files, such as .env, that the server never serves.
     packed_skills = data_dir / "skills"
-    _remove(packed_skills)
     for skill in skills:
         for path, content in skill.catalog.files.items():
             target = packed_skills / path

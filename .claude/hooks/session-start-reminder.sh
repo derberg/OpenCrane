@@ -17,6 +17,9 @@ jq -n '{
       "The shared main checkout is read-only for edits — all topic work happens in an " +
       "isolated git worktree (scripts/worktree.sh new <topic>). The skill covers worktrees, " +
       "branching off main, the test/coverage gate, PR + CI, and the gated PyPI release flow.\n\n" +
+      "Every code change needs the `dual-review` skill before the pull request opens. A hook " +
+      "blocks `gh pr create` until dual review passed, and until scripts/eval-gate.sh passed " +
+      "when the change can affect search.\n\n" +
       "If the PreToolUse branch guard denies an edit, the correct response is to invoke the " +
       "`dev-workflow` skill FIRST and then follow it end to end. Do not just `git switch -c` in " +
       "the main checkout and retry — that bypasses the workflow and the worktree isolation."

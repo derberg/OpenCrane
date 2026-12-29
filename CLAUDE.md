@@ -14,7 +14,7 @@ Keep the description short and to the point:
 
 - Open with one or two sentences on what changes and why.
 - List the user-facing changes as a few short bullets. No section per file, no restating the diff.
-- Do not write about tests: no test plan, no test counts, no coverage numbers. CI shows them. The one exception is a changed or removed test: say in one line which expectation changed and that the user approved it.
+- Do not write about tests: no test plan, no test counts, no coverage numbers. CI shows them. The one exception is the approval that the test policy requires. Say in one line that the user approved the added, changed or removed tests, and name each expectation that changed.
 - State the result of the dual review in one line, for example "Dual review: pass, round 2".
 - When the retrieval scores change, put the scores before and after the change in the collapsed block.
 - Put long detail, such as measurements, examples or migration steps, inside a collapsed `<details><summary>…</summary>` block.
@@ -27,7 +27,7 @@ These rules apply to every contributor, with or without the skills in `.claude/s
 
 1. Run `./pytest.sh --check-coverage`.
 2. Run `scripts/eval-gate.sh` when the change touches `opencrane/`, `pyproject.toml` or the gate itself. CI runs the same script and fails when a score is below its minimum.
-3. Review the whole diff with `/code-review`. Check every caller of the code you changed, and fix or answer each finding.
+3. Review the whole diff with `/code-review`. Check every caller of the code you changed, and fix or answer each finding. After a fix, repeat the first two steps.
 4. Run the `dual-review` skill on every code change. A change to only documentation or only tests does not need it.
 
 After you open the PR, wait for CI. Do not start another PR on top of one that fails.

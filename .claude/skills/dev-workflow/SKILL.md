@@ -76,7 +76,7 @@ Run these checks on the committed branch, in this order:
 
 1. Run `./pytest.sh --check-coverage`. Tests must pass at 100% coverage.
 2. If the branch changes `opencrane/`, `pyproject.toml` or the gate itself, run `scripts/eval-gate.sh`.
-3. Run `/code-review` on the whole diff. For each function whose behavior changed, check every caller, and fix or answer each finding.
+3. Run `/code-review` on the whole diff. For each function whose behavior changed, check every caller, and fix or answer each finding. After a fix, repeat the first two steps.
 4. If the branch changes code, run the `dual-review` skill. A branch with only documentation or only tests does not need it.
 
 To see how a change moves the retrieval scores, measure them before your first edit and compare them at the end:
@@ -118,7 +118,7 @@ How it runs:
 1. Merge normal PRs to `main`. `release-please.yml` opens (and keeps updating) a
    release PR titled `chore(main): release X.Y.Z`, computing the version from the
    conventional-commit prefixes: `fix:` → patch, `feat:` → minor,
-   `feat!:`/`BREAKING CHANGE` → major. This is why commit messages matter now —
+   `feat!:`/`BREAKING CHANGE` → minor before 1.0, major after. This is why commit messages matter now —
    they are the release input, not just style.
 2. **The release PR is the approval gate.** Review the generated version and
    changelog there; merging it is what authorises the release. **Merging it needs

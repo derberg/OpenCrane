@@ -30,7 +30,7 @@ When a contributor opened the pull request, run dual review again before you mer
 Run dual review in these steps:
 
 1. Take the rubric for every code change. Add each domain rubric that covers a part of the branch. Copy the rubrics word for word. Under them, add the binding requirements of the branch from its plan, issue or PR description.
-2. Write the diff to a file: `git diff origin/main...HEAD > <scratch>/diff.patch`.
+2. Write the diff to a file: `git diff origin/main...HEAD > <scratch>/diff.patch`. Note the tree that the reviewers get, from `git rev-parse 'HEAD^{tree}'`.
 3. Dispatch two `general-purpose` subagents as reviewers in one message, so that they run in parallel. Set the model of each one explicitly to the most capable model. Give both the same prompt, from the template in the Reviewer prompt section, with the same inputs:
    - The requirements
    - The rubric
@@ -38,7 +38,7 @@ Run dual review in these steps:
    - The worktree path
 
    Append the block from the `review-calibration` skill to the prompt. Under that block, BLOCKING means a Critical or Important finding, and the "Low confidence" items go to NON-BLOCKING. Never pass the output of one reviewer to the other, and never include your own assessment.
-4. When both reviewers return `PASS`, dual review is done. Run `scripts/record-check.sh dual-review`, so that the `pr-guard.sh` hook allows `gh pr create`. State the result in the PR body, for example "Dual review: pass, round N". Otherwise, merge the two lists of blocking issues and remove the duplicates. Treat every issue that either reviewer raised as real, unless you can show from the code that the issue is wrong. When you reject an issue, give the reason in the PR body. When one reviewer misses an issue that the other reviewer found, that missed issue is the case dual review exists to catch, not a tie.
+4. When both reviewers return `PASS`, dual review is done. Run `scripts/record-check.sh dual-review {TREE}` with the tree from step 2, so that the `pr-guard.sh` hook allows `gh pr create`. State the result in the PR body, for example "Dual review: pass, round N". Otherwise, merge the two lists of blocking issues and remove the duplicates. Treat every issue that either reviewer raised as real, unless you can show from the code that the issue is wrong. When you reject an issue, give the reason in the PR body. When one reviewer misses an issue that the other reviewer found, that missed issue is the case dual review exists to catch, not a tie.
 5. Fix only the flagged issues, with the instruction "fix only these issues; no refactors, no unrequested changes". Commit the fix, then run `./pytest.sh --check-coverage` again, and `scripts/eval-gate.sh` when it applies. When a fix needs a test to change, or a test to be added or removed, get the user's approval first (see "Test policy" in CLAUDE.md).
 6. Review the change again with two new reviewers, not the previous ones. Never tell them that the review is a second round.
 7. If three rounds end without both reviewers passing, stop. Give the user the open issues, each with what both reviewers wrote.
@@ -88,8 +88,8 @@ The following rubric covers every branch in scope:
   other, and concurrent work does not write to the same place.
 - An error reaches the user or the agent as an error. No path hides it or
   returns an empty result instead.
-- A test fails without the change. A changed or removed test has the user's
-  approval stated in the requirements or the PR body.
+- A test fails without the change. The requirements or the PR body say that
+  the user approved each added, changed or removed test.
 - A change that makes users embed, index or pack again, or edit their
   configuration, has `!` in the PR title and a `BREAKING CHANGE:` footer that
   says what to do.

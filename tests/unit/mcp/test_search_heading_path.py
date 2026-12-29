@@ -1,8 +1,8 @@
-"""Search reads the heading path of a text chunk whose content does not start with it.
+"""Search reads the heading path of a text chunk that starts without a heading.
 
-List, table and code chunks start with ``# <breadcrumb_path>``. Prose chunks and
-YAML examples do not: the second part of a section has no heading at all, so
-its text never says which page or section it belongs to.
+The text after a code block or a list has no heading, and neither has a YAML example. Their text
+never says which page they belong to. A chunk that starts with its own
+heading keeps its text.
 """
 
 import json
@@ -41,9 +41,10 @@ def _chunk(chunk_id, content, chunk_type="prose", **metadata):
 PROSE = _chunk("prose", "Look at these metrics when subscribers cannot connect.", breadcrumb_path="RADIUS metrics")
 YAML_EXAMPLE = _chunk("yaml", "spec:\n  hostname: cdf.example.com", "yaml_content", breadcrumb_path="CDFReceiver > Hostname")
 LIST_ITEM = _chunk("item", "# Database issues > Diagnosis\nCheck the metric.", "list_item", breadcrumb_path="Database issues > Diagnosis")
+SECTION = _chunk("section", "## Diagnosis\n\nCheck the metric.", breadcrumb_path="Database issues > Diagnosis")
 NO_PATH = _chunk("bare", "A chunk without a path.")
 OPERATION = _chunk("op", {"action": "receive"}, "asyncapi_spec", breadcrumb_path="operations.onUserSignUp")
-CORPUS = [PROSE, YAML_EXAMPLE, LIST_ITEM, NO_PATH]
+CORPUS = [PROSE, YAML_EXAMPLE, LIST_ITEM, SECTION, NO_PATH]
 
 
 @pytest.fixture(autouse=True)
@@ -63,6 +64,7 @@ def test_embedded_text_starts_with_the_heading_path():
         "RADIUS metrics\nLook at these metrics when subscribers cannot connect.",
         "CDFReceiver > Hostname\nspec:\n  hostname: cdf.example.com",
         LIST_ITEM["content"],
+        SECTION["content"],
         NO_PATH["content"],
     ]
 
@@ -73,19 +75,33 @@ def test_keyword_search_finds_prose_by_its_heading():
     assert hit["content"] == PROSE["content"]
 
 
-@pytest.mark.parametrize("content, metadata_json, text", [
-    ("Some prose", '{"breadcrumb_path": "Page > Section"}', "Page > Section\nSome prose"),
-    ("# Page > Section\nAn item", '{"breadcrumb_path": "Page > Section"}', "# Page > Section\nAn item"),
+@pytest.mark.parametrize("content, breadcrumb, text", [
+    ("Some prose", "Page > Section", "Page > Section\nSome prose"),
+    ("# Page > Section\nAn item", "Page > Section", "# Page > Section\nAn item"),
+    ("# Page\n\n## Section\n\nText", "Page > Section", "# Page\n\n## Section\n\nText"),
+    ("## Section\n\nText", "Page > Section", "## Section\n\nText"),
+    ("# A comment\nspec: {}", "Page > Section", "Page > Section\n# A comment\nspec: {}"),
+    ("[A link](https://example.com) to a page", "Page", "Page\n[A link](https://example.com) to a page"),
+    ("{{ variable }} is set", "Page", "Page\n{{ variable }} is set"),
     ("Some prose", None, "Some prose"),
 ])
-def test_reranker_reads_the_heading_path(content, metadata_json, text):
-    assert candidate_text({"content": content, "metadata_json": metadata_json}) == text
+def test_every_search_stage_reads_the_same_text(content, breadcrumb, text):
+    metadata = {"breadcrumb_path": breadcrumb} if breadcrumb else {}
+    service = EmbeddingService(model_name="mock")
+    with patch.object(service, "_mock_vector", return_value=[0.0]) as encode:
+        service.generate_embeddings([_chunk("one", content, **metadata)])
+    assert encode.call_args.args[0] == text
+    assert candidate_text({"content": content, "metadata_json": json.dumps(metadata)}) == text
+
+
+def test_reranker_keeps_the_content_when_the_metadata_is_not_json():
+    assert candidate_text({"content": "Some prose", "metadata_json": "{broken"}) == "Some prose"
 
 
 @pytest.mark.parametrize("chunks, version", [
     (CORPUS, HEADED_TEXT_FORMAT),
-    ([OPERATION, LIST_ITEM, NO_PATH], NAMED_TEXT_FORMAT),
-    ([LIST_ITEM, NO_PATH], PLAIN_TEXT_FORMAT),
+    ([OPERATION, LIST_ITEM, SECTION, NO_PATH], NAMED_TEXT_FORMAT),
+    ([LIST_ITEM, SECTION, NO_PATH], PLAIN_TEXT_FORMAT),
 ])
 def test_text_format_names_the_paths_the_text_has(chunks, version):
     assert text_format(chunks) == version

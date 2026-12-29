@@ -127,7 +127,7 @@ def test_index_rebuilds_a_collection_from_before_the_paths(tmp_path, chunks, reb
 @pytest.mark.parametrize("content, metadata_json, text", [
     ('{"action": "receive"}', '{"breadcrumb_path": "operations.onUserSignUp"}', 'operations.onUserSignUp\n{"action": "receive"}'),
     ('{"action": "receive"}', None, '{"action": "receive"}'),
-    ("{not json}", '{"breadcrumb_path": "Page > Section"}', "{not json}"),
+    ("{not json}", '{"breadcrumb_path": "Page > Section"}', "Page > Section\n{not json}"),
     ("Some prose", '{"breadcrumb_path": "Page > Section"}', "Page > Section\nSome prose"),
 ])
 def test_reranker_reads_the_path_of_the_element(content, metadata_json, text):

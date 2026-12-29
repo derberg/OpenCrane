@@ -49,9 +49,12 @@ def candidate_text(candidate: dict) -> str:
     text = str(content)
     try:
         metadata = json.loads(candidate.get("metadata_json") or "{}")
-        parsed = json.loads(text) if text.startswith(("{", "[")) else text
     except json.JSONDecodeError:
         return text
+    try:
+        parsed = json.loads(text) if text.startswith(("{", "[")) else text
+    except json.JSONDecodeError:
+        parsed = text  # prose that starts with a link, an alert or a template tag
     return search_text(text, parsed, metadata)
 
 

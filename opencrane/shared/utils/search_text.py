@@ -5,10 +5,11 @@ from typing import Any, Dict, List
 # Version of the embedded text. ``embed`` and ``index`` record it, so a corpus
 # that an older version embedded is embedded and indexed again.
 # 1: the chunk content only. 2: chunks of tree walkers start with their path.
-# 3: text chunks that do not start with their heading path, such as prose, start with it too.
+# 4: text chunks that start without a heading, such as the text after a code
+#    block, start with their heading path. Version 3 is the CRD kind of PR 150.
 PLAIN_TEXT_FORMAT = 1
 NAMED_TEXT_FORMAT = 2
-HEADED_TEXT_FORMAT = 3
+HEADED_TEXT_FORMAT = 4
 
 
 def element_path(content: Any, metadata: Dict[str, Any] | None) -> str:
@@ -24,17 +25,23 @@ def element_path(content: Any, metadata: Dict[str, Any] | None) -> str:
 
 
 def heading_path(content: Any, metadata: Dict[str, Any] | None) -> str:
-    """The heading path of a text chunk that does not start with it, or an empty string.
+    """The heading path of a text chunk that starts without a heading, or an empty string.
 
-    List, table and code chunks start with ``# <breadcrumb_path>``. Prose chunks
-    and YAML examples do not, so a chunk from the middle of a section never says
-    which page or section it belongs to.
+    List, table and code chunks start with ``# <breadcrumb_path>``, and the first
+    prose chunk of a section starts with its heading. A path on top of those
+    repeats the heading and lowers the retrieval scores. A YAML example and the
+    text after a code block or a list never say which page they belong to.
+    A leading ``#`` line counts only when it names a part of the path, because
+    in a YAML example it is a comment.
     """
     if not isinstance(content, str):
         return ""
     path = str((metadata or {}).get("breadcrumb_path") or "")
-    if not path or content.startswith(f"# {path}"):
-        return ""
+    first_line = content.lstrip().partition("\n")[0]
+    if first_line.startswith("#"):
+        heading = first_line.lstrip("#").strip().lower()
+        if f" > {heading} > " in f" > {path.lower()} > ":
+            return ""
     return path
 
 

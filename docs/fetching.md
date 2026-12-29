@@ -20,7 +20,7 @@ Run the fetch on a schedule, for example in a scheduled GitHub Actions workflow,
 OpenCrane finds the repositories to fetch in two ways:
 
 - Auto-discovery: OpenCrane fetches every repository with the discovery topic in the organization you fetch from.
-- Manual entries: OpenCrane fetches every repository whose entry in the source mapping file sets `manual: true`, regardless of its topics. The fetch skips a manual entry for the repository that you run the fetch in, when that repository belongs to the `ORG_NAME` organization.
+- Manual entries: OpenCrane fetches every repository whose entry in the source mapping file sets `manual: true`, regardless of its topics. The fetch skips a manual entry for the repository that you run the fetch in, when that repository belongs to the `ORG_NAME` organization. When auto-discovery finds a repository that a manual entry already points to, OpenCrane fetches it only with the settings of the manual entry.
 
 The discovery topic is `documentation` by default. To use another topic, set the `DOCS_TOPIC` environment variable.
 

@@ -632,6 +632,41 @@ class TestFetchDocsGitHub:
         assert mapping.get_source("tsr")["docs_path"] == "docs/tsr"
         assert mapping.get_source("tsr-engine")["docs_path"] == "docs/engine"
 
+    @pytest.mark.parametrize("path_key, url", [
+        ("tsr", "https://github.com/MyOrg/TSR"),
+        ("engine", "https://github.com/myorg/tsr"),
+        ("tsr", "https://github.com/otherorg/engine"),
+    ])
+    @pytest.mark.parametrize("manual_fetch_fails", [False, True])
+    def test_manual_source_replaces_the_auto_discovered_copy(self, tmp_path, path_key, url, manual_fetch_fails):
+        """A manual source and auto-discovery never fetch one repository or write one directory twice."""
+        setup_sources_yaml(tmp_path, {
+            path_key: {"url": url, "manual": True, "docs_path": "docs/engine", "tag": "v2.0.0"},
+        })
+        config = Config(
+            org_name="myorg",
+            mapping_file=tmp_path / ".opencrane" / "config.yaml",
+            target_dir=tmp_path / ".opencrane" / "sources",
+        )
+        config.auto_discovery_orgs = ["myorg"]
+
+        repo_fetcher = MagicMock()
+        repo_fetcher.get_documentation_repos.return_value = [make_repo("tsr"), make_repo("other")]
+        repo_fetcher.get_manual_repo.side_effect = (
+            RuntimeError("no access") if manual_fetch_fails else lambda org, name: make_repo(name))
+        repo_fetcher.get_repo_files.return_value = [MagicMock()]
+
+        run_main_github(tmp_path, config, repo_fetcher)
+
+        fetched = sorted(kwargs["docs_path"] for _, kwargs in repo_fetcher.get_repo_files.call_args_list)
+        assert fetched == (["docs"] if manual_fetch_fails else ["docs", "docs/engine"])
+
+        sources = SourceMapping(tmp_path / ".opencrane" / "config.yaml").get_all_sources()
+        assert set(sources) == {path_key, "other"}
+        assert sources[path_key]["manual"] is True
+        assert sources[path_key]["docs_path"] == "docs/engine"
+        assert sources[path_key]["tag"] == "v2.0.0"
+
     def test_manual_github_skips_self_reference(self, tmp_path, caplog):
         """A manual entry pointing at the current repo in our org is skipped."""
         setup_sources_yaml(tmp_path, {

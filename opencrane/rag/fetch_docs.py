@@ -82,6 +82,10 @@ def main(config=None):
         # share a repository with different docs_path values, so the metadata
         # stays with its source instead of being keyed by repository name.
         manual_entries = []
+        # What the manual sources own, so auto-discovery does not fetch it too.
+        # Recorded before the fetch, so a failed one still keeps its files.
+        manual_path_keys = set()
+        manual_repo_names = set()
 
         for path_key, source_config in source_mapping.get_all_sources().items():
             # Skip local sources — they are read directly from the filesystem
@@ -117,6 +121,10 @@ def main(config=None):
                     logger.info(f"Skipping self-reference: {org_name}/{repo_name}")
                     continue
 
+                manual_path_keys.add(path_key)
+                if org_name.lower() == (config.org_name or "").lower():
+                    manual_repo_names.add(repo_name.lower())
+
                 try:
                     logger.info(f"Fetching manual repo: {org_name}/{repo_name}")
                     manual_repo = repo_fetcher.get_manual_repo(org_name, repo_name)
@@ -136,8 +144,16 @@ def main(config=None):
 
         logger.info(f"Fetched {len(manual_entries)} manual repositories")
 
-        # Combine auto-discovered and manual repos
-        all_repos = [(repo, None) for repo in repos] + manual_entries
+        # Combine auto-discovered and manual repos. A manual source replaces the
+        # auto-discovered copy of its repository or path key: both would write
+        # to the same directory, and the copy ignores docs_path and the ref.
+        auto_repos = []
+        for repo in repos:
+            if repo.name in manual_path_keys or repo.name.lower() in manual_repo_names:
+                logger.info(f"Skipping auto-discovered {repo.name}: a manual source covers it")
+            else:
+                auto_repos.append(repo)
+        all_repos = [(repo, None) for repo in auto_repos] + manual_entries
 
         # Track ALL repos (whether they fetch successfully or not)
         # This prevents removing repos that temporarily fail to fetch

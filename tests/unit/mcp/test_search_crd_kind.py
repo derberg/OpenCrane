@@ -15,9 +15,9 @@ from opencrane.mcp.services.keyword_search import KeywordSearchService
 from opencrane.mcp.services.reranker import candidate_text
 from opencrane.rag.generate_embeddings import main as embed_main
 from opencrane.shared.utils.search_text import (
-    HEADED_TEXT_FORMAT,
     KIND_TEXT_FORMAT,
     NAMED_TEXT_FORMAT,
+    PLAIN_TEXT_FORMAT,
     text_format,
 )
 
@@ -78,8 +78,8 @@ def test_reranker_reads_the_crd_kind():
 
 @pytest.mark.parametrize("chunks, version", [
     ([RECEIVER, PROSE, OPERATION], KIND_TEXT_FORMAT),
-    ([PROSE, OPERATION], HEADED_TEXT_FORMAT),
-    ([OPERATION], NAMED_TEXT_FORMAT),
+    ([PROSE, OPERATION], NAMED_TEXT_FORMAT),
+    ([PROSE], PLAIN_TEXT_FORMAT),
 ])
 def test_text_format_names_the_crd_kind(chunks, version):
     assert text_format(chunks) == version
@@ -91,7 +91,7 @@ def test_embed_updates_a_file_from_before_the_crd_kind(tmp_path):
     embed_main(chunks_file, embeddings_file)
 
     old = json.loads(embeddings_file.read_text())
-    old["text_format"] = HEADED_TEXT_FORMAT
+    old["text_format"] = NAMED_TEXT_FORMAT
     old["created_at"] = "old"
     embeddings_file.write_text(json.dumps(old))
 

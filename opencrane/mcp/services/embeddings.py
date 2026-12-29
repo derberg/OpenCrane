@@ -155,7 +155,7 @@ class EmbeddingService:
                 text = yaml.dump(content, default_flow_style=False, allow_unicode=True)
                 texts.append(search_text(text, content, chunk.get('metadata')))
             else:
-                texts.append(search_text(content, content, chunk.get('metadata')))
+                texts.append(content)
         # The effective prompt (env, the model's own, or a known default) is
         # recorded in the file so `embed` re-embeds when it changes.
         document_prompt = resolve_document_prompt(self.model, self.model_name)

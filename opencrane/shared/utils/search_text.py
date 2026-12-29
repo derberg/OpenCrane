@@ -5,12 +5,10 @@ from typing import Any, Dict, List
 # Version of the embedded text. ``embed`` and ``index`` record it, so a corpus
 # that an older version embedded is embedded and indexed again.
 # 1: the chunk content only. 2: chunks of tree walkers start with their path.
-# 3: text chunks that do not start with their heading path, such as prose, start with it too.
-# 4: the path of a CRD chunk starts with the kind of the CRD.
+# 3: the path of a CRD chunk starts with the kind of the CRD.
 PLAIN_TEXT_FORMAT = 1
 NAMED_TEXT_FORMAT = 2
-HEADED_TEXT_FORMAT = 3
-KIND_TEXT_FORMAT = 4
+KIND_TEXT_FORMAT = 3
 
 
 def element_path(content: Any, metadata: Dict[str, Any] | None) -> str:
@@ -38,24 +36,9 @@ def crd_kind(content: Any, metadata: Dict[str, Any] | None) -> str:
     return str((metadata or {}).get("crd_kind") or "")
 
 
-def heading_path(content: Any, metadata: Dict[str, Any] | None) -> str:
-    """The heading path of a text chunk that does not start with it, or an empty string.
-
-    List, table and code chunks start with ``# <breadcrumb_path>``. Prose chunks
-    and YAML examples do not, so a chunk from the middle of a section never says
-    which page or section it belongs to.
-    """
-    if not isinstance(content, str):
-        return ""
-    path = str((metadata or {}).get("breadcrumb_path") or "")
-    if not path or content.startswith(f"# {path}"):
-        return ""
-    return path
-
-
 def search_text(text: str, content: Any, metadata: Dict[str, Any] | None) -> str:
-    """Put the element path or the heading path above *text*, which is *content* as a string."""
-    path = element_path(content, metadata) or heading_path(content, metadata)
+    """Put the element path above *text*, which is *content* as a string."""
+    path = element_path(content, metadata)
     return f"{path}\n{text}" if path else text
 
 
@@ -67,8 +50,6 @@ def text_format(chunks: List[Dict[str, Any]]) -> int:
     """
     if any(crd_kind(chunk.get("content"), chunk.get("metadata")) for chunk in chunks):
         return KIND_TEXT_FORMAT
-    if any(heading_path(chunk.get("content"), chunk.get("metadata")) for chunk in chunks):
-        return HEADED_TEXT_FORMAT
     if any(element_path(chunk.get("content"), chunk.get("metadata")) for chunk in chunks):
         return NAMED_TEXT_FORMAT
     return PLAIN_TEXT_FORMAT

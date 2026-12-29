@@ -16,7 +16,7 @@ The `opencrane embed` command performs the following steps:
 4. Generates a vector embedding for each chunk, in batches of `EMBEDDING_BATCH_SIZE` chunks to limit memory use. The model runs on the device that `EMBEDDING_DEVICE` sets, `cpu` by default. See [Model loading settings](#model-loading-settings). The default model is Nomic Embed, `nomic-ai/nomic-embed-text-v1.5`.
 5. Saves the embeddings to `.opencrane/embeddings.json`, together with the model name, the document prompt, the query prompt, and the version of the embedded text.
 
-The command skips the run when the chunks, the model, the document prompt, and the version of the embedded text match the last run. OpenCrane 0.43 and earlier embedded tree walker chunks without the path. OpenCrane 0.44 and earlier embedded prose chunks and YAML examples without their heading path, and CRD chunks without the kind of the CRD. When your documentation has such chunks, the first `opencrane embed` run after the upgrade embeds all chunks again, and the next `opencrane index` run rebuilds the collection. A skipped run still writes the query prompt that applies now to the file, because the query prompt does not change the vectors. To regenerate the embeddings anyway, add the `--force` flag.
+The command skips the run when the chunks, the model, the document prompt, and the version of the embedded text match the last run. OpenCrane 0.43 and earlier embedded tree walker chunks without the path. OpenCrane 0.45 and earlier embedded the chunks of a Kubernetes CustomResourceDefinition (CRD) without the kind of the CRD. When your documentation has such chunks, the first `opencrane embed` run after the upgrade embeds all chunks again, and the next `opencrane index` run rebuilds the collection. A skipped run still writes the query prompt that applies now to the file, because the query prompt does not change the vectors. To regenerate the embeddings anyway, add the `--force` flag.
 
 ## Choose an embedding model
 
@@ -132,7 +132,7 @@ The server must embed each query with the model and query prompt that match the 
 - The document prompt
 - The query prompt
 - The vector size
-- The version of the embedded text, when the documentation has tree walker chunks, prose chunks, or YAML examples under a heading
+- The version of the embedded text, when the documentation has tree walker chunks
 
 A Milvus server keeps both. Milvus Lite 3 keeps only the property. An index that an older OpenCrane release built has the values only in the description, so the server reads the description first and then the property.
 

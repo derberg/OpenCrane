@@ -82,10 +82,22 @@ def main(config=None):
         # share a repository with different docs_path values, so the metadata
         # stays with its source instead of being keyed by repository name.
         manual_entries = []
-        # What the manual sources own, so auto-discovery does not fetch it too.
-        # Recorded before the fetch, so a failed one still keeps its files.
-        manual_path_keys = set()
-        manual_repo_names = set()
+
+        # The manual source that owns each path key and each repository of this
+        # organization, in lower case. Read before the filters and the fetch
+        # below, so a source that they skip or that fails keeps its files.
+        path_key_owners = {}
+        repo_owners = {}
+        for path_key, source_config in source_mapping.get_all_sources().items():
+            if not (source_config.get("manual") or source_config.get("local")):
+                continue
+            owned = (parse_github_url(source_config.get("url") or "")
+                     if source_config.get("type", "github") == "github" else None)
+            if owned == (config.org_name, current_repo_name):
+                continue  # the self-reference is skipped below, so it owns nothing
+            path_key_owners[path_key.lower()] = path_key
+            if owned and owned[0].lower() == (config.org_name or "").lower():
+                repo_owners.setdefault(owned[1].lower(), path_key)
 
         for path_key, source_config in source_mapping.get_all_sources().items():
             # Skip local sources — they are read directly from the filesystem
@@ -121,10 +133,6 @@ def main(config=None):
                     logger.info(f"Skipping self-reference: {org_name}/{repo_name}")
                     continue
 
-                manual_path_keys.add(path_key)
-                if org_name.lower() == (config.org_name or "").lower():
-                    manual_repo_names.add(repo_name.lower())
-
                 try:
                     logger.info(f"Fetching manual repo: {org_name}/{repo_name}")
                     manual_repo = repo_fetcher.get_manual_repo(org_name, repo_name)
@@ -149,8 +157,9 @@ def main(config=None):
         # to the same directory, and the copy ignores docs_path and the ref.
         auto_repos = []
         for repo in repos:
-            if repo.name in manual_path_keys or repo.name.lower() in manual_repo_names:
-                logger.info(f"Skipping auto-discovered {repo.name}: a manual source covers it")
+            owner = repo_owners.get(repo.name.lower()) or path_key_owners.get(repo.name.lower())
+            if owner:
+                logger.info(f"Skipping auto-discovered {repo.name}: the manual source {owner} replaces it")
             else:
                 auto_repos.append(repo)
         all_repos = [(repo, None) for repo in auto_repos] + manual_entries

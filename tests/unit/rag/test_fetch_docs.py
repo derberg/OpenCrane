@@ -667,6 +667,32 @@ class TestFetchDocsGitHub:
         assert sources[path_key]["docs_path"] == "docs/engine"
         assert sources[path_key]["tag"] == "v2.0.0"
 
+    @pytest.mark.parametrize("path_key, source, fetch_repo", [
+        ("tsr", {"url": "https://example.com/llms-full.txt", "type": "llmstxt", "manual": True}, ""),
+        ("tsr", {"local": True}, ""),
+        ("engine", {"url": "https://github.com/myorg/tsr", "manual": True, "docs_path": "docs/engine"}, "tsr"),
+    ])
+    def test_auto_discovery_skips_a_repo_that_a_skipped_source_owns(self, tmp_path, path_key, source, fetch_repo):
+        """A source that the GitHub fetch skips still keeps its path key and its repository."""
+        setup_sources_yaml(tmp_path, {path_key: source})
+        config = Config(
+            org_name="myorg",
+            fetch_repo=fetch_repo,
+            mapping_file=tmp_path / ".opencrane" / "config.yaml",
+            target_dir=tmp_path / ".opencrane" / "sources",
+        )
+        config.auto_discovery_orgs = ["myorg"]
+
+        repo_fetcher = MagicMock()
+        repo_fetcher.get_documentation_repos.return_value = [make_repo("tsr")]
+        urlopen = MagicMock()
+        urlopen.return_value.__enter__.return_value.read.return_value = b"# Page"
+
+        run_main_github(tmp_path, config, repo_fetcher, mock_urlopen=urlopen)
+
+        repo_fetcher.get_repo_files.assert_not_called()
+        assert set(SourceMapping(tmp_path / ".opencrane" / "config.yaml").get_all_sources()) == {path_key}
+
     def test_manual_github_skips_self_reference(self, tmp_path, caplog):
         """A manual entry pointing at the current repo in our org is skipped."""
         setup_sources_yaml(tmp_path, {

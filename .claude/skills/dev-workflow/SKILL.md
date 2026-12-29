@@ -86,7 +86,7 @@ scripts/eval-gate.sh --json {REPORT_FILE}       # before the first edit
 scripts/eval-gate.sh --baseline {REPORT_FILE}   # after the change
 ```
 
-Write the report outside the worktree. A passing gate does not show that a change helps. When a change is meant to improve search, show a question that ranks better with it. If the gate has no such question, propose one to the user, because a new question changes a test fixture.
+Use an absolute path outside the worktree for the report, because the script runs in a temporary directory that it deletes. A passing gate does not show that a change helps. When a change is meant to improve search, show a question that ranks better with it. If the gate has no such question, propose one to the user, because a new question changes a test fixture.
 
 The gate and the dual review each record the code they passed on, and the `pr-guard.sh` hook blocks `gh pr create` when a record is missing or older than the last change. The hook works only in Claude Code. Never write a record for a check that did not pass.
 

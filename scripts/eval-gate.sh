@@ -8,6 +8,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [ -f "$ROOT/.venv/bin/activate" ]; then
     source "$ROOT/.venv/bin/activate"
 fi
+TREE="$(git -C "$ROOT" rev-parse 'HEAD^{tree}' 2>/dev/null || true)"
 FIXTURES="$ROOT/tests/fixtures/eval"
 MODEL="sentence-transformers/all-MiniLM-L6-v2"
 MODEL_REVISION="1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
@@ -48,5 +49,9 @@ opencrane eval "$FIXTURES/questions.yaml" \
     --min hybrid.recall@1=0.82 --min hybrid.recall@5=0.95 --min hybrid.mrr=0.94 \
     "$@"
 
-# The scores passed, so a failure to record them must not fail the gate.
-"$ROOT/scripts/record-check.sh" eval-gate || true
+# --help scores nothing, and --min can lower a minimum, so neither is a pass.
+case " $* " in
+    *" --help "*|*" --min "*|*" --min="*) exit 0 ;;
+esac
+# A failure to record the pass must not fail the gate.
+"$ROOT/scripts/record-check.sh" eval-gate "$TREE" || true

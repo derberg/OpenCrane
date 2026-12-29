@@ -21,7 +21,7 @@ Run dual review on every branch that changes code, before you open the pull requ
 - Workflows in `.github/`
 - Build and release configuration: `pyproject.toml`, `pytest.ini`, `release-please-config.json` and `.release-please-manifest.json`
 
-A branch with only documentation or only tests is out of scope. Run the deterministic checks first. `./pytest.sh --check-coverage` must pass before dual review starts, and `scripts/eval-gate.sh` too when the branch changes `opencrane/` or `pyproject.toml`. Dual review covers what these checks cannot find.
+A branch with only documentation or only tests is out of scope. Run the deterministic checks first. `./pytest.sh --check-coverage` must pass before dual review starts, and `scripts/eval-gate.sh` too when the branch changes `opencrane/`, `pyproject.toml` or the gate itself. Dual review covers what these checks cannot find.
 
 When a contributor opened the pull request, run dual review again before you merge a change that a domain rubric covers. The first review ran in the author's session.
 

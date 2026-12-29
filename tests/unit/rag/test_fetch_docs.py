@@ -694,6 +694,28 @@ class TestFetchDocsGitHub:
         repo_fetcher.get_repo_files.assert_not_called()
         assert set(SourceMapping(tmp_path / ".opencrane" / "config.yaml").get_all_sources()) == {path_key}
 
+    def test_manual_source_with_the_old_name_of_a_repo_replaces_the_auto_discovered_copy(self, tmp_path):
+        """GitHub redirects a renamed repository, so its manual URL can have the old name."""
+        setup_sources_yaml(tmp_path, {
+            "engine": {"url": "https://github.com/myorg/old-tsr", "manual": True, "docs_path": "docs/engine"},
+        })
+        config = Config(
+            org_name="myorg",
+            mapping_file=tmp_path / ".opencrane" / "config.yaml",
+            target_dir=tmp_path / ".opencrane" / "sources",
+        )
+        config.auto_discovery_orgs = ["myorg"]
+
+        repo_fetcher = MagicMock()
+        repo_fetcher.get_documentation_repos.return_value = [make_repo("tsr")]
+        repo_fetcher.get_manual_repo.return_value = make_repo("tsr")
+        repo_fetcher.get_repo_files.return_value = [MagicMock()]
+
+        run_main_github(tmp_path, config, repo_fetcher)
+
+        assert [kwargs["docs_path"] for _, kwargs in repo_fetcher.get_repo_files.call_args_list] == ["docs/engine"]
+        assert set(SourceMapping(tmp_path / ".opencrane" / "config.yaml").get_all_sources()) == {"engine"}
+
     def test_manual_github_skips_self_reference(self, tmp_path, caplog):
         """A manual entry pointing at the current repo in our org is skipped."""
         setup_sources_yaml(tmp_path, {

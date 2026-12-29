@@ -137,6 +137,10 @@ def main(config=None):
                 try:
                     logger.info(f"Fetching manual repo: {org_name}/{repo_name}")
                     manual_repo = repo_fetcher.get_manual_repo(org_name, repo_name)
+                    # GitHub redirects the old name of a renamed repository, and
+                    # auto-discovery returns the new one
+                    if org_name.lower() == (config.org_name or "").lower():
+                        repo_owners.setdefault(manual_repo.name.lower(), path_key)
                     manual_entries.append((manual_repo, {
                         "org_name": org_name,
                         "path_key": path_key,

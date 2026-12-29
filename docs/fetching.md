@@ -20,7 +20,7 @@ Run the fetch on a schedule, for example in a scheduled GitHub Actions workflow,
 OpenCrane finds the repositories to fetch in two ways:
 
 - Auto-discovery: OpenCrane fetches every repository with the discovery topic in the organization you fetch from.
-- Manual entries: OpenCrane fetches every repository whose entry in the source mapping file sets `manual: true`, regardless of its topics. The fetch skips a manual entry for the repository that you run the fetch in, when that repository belongs to the `ORG_NAME` organization. An entry with `manual: true` or `local: true` replaces an auto-discovered repository when it points to that repository, or when its path key is the name of that repository. OpenCrane then does not fetch the auto-discovered copy, and this also applies when you pass `--source`.
+- Manual entries: OpenCrane fetches every repository whose entry in the source mapping file sets `manual: true`, regardless of its topics. The fetch skips a manual entry for the repository that you run the fetch in, when that repository belongs to the `ORG_NAME` organization, and such an entry replaces no auto-discovered repository. Any other entry with `manual: true` or `local: true` replaces an auto-discovered repository when it points to that repository, or when its path key is the name of that repository. OpenCrane then does not fetch the auto-discovered copy, and this also applies when you pass `--source`.
 
 The discovery topic is `documentation` by default. To use another topic, set the `DOCS_TOPIC` environment variable.
 
@@ -50,6 +50,7 @@ The following table shows what the fetch does with each kind of source during cl
 |---|---|
 | Stale auto-discovered entry (`manual: false`) | Removed from the source mapping file, with its directories in `.opencrane/sources/` and `.opencrane/llmstxt/` |
 | Entry with `manual: true` | Never removed |
+| Auto-discovered entry that an entry with `manual: true` or `local: true` replaces | Not fetched, and kept. To stop indexing its old files, remove the entry and its directories in `.opencrane/sources/` and `.opencrane/llmstxt/` |
 | Entry with `local: true` | Never fetched or removed, because it points to a directory in the project |
 | Entry with `type: llmstxt` | Never removed |
 | Auto-discovered entry from another organization | Not fetched, and kept |

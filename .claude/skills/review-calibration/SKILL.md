@@ -69,6 +69,9 @@ rule:
   credential or caller identity.
 - A search or lookup failure that returns empty results instead of an error,
   or a health check that passes while search fails.
+- Different text for the same chunk in embeddings, BM25 and the reranker.
+- A change that forces users to embed or index again without `!` in the PR
+  title and a `BREAKING CHANGE:` footer.
 - A GitHub Action not pinned to a full commit SHA with its tag as a comment.
 - A hand-edited version in `pyproject.toml`, `CHANGELOG.md`, a tag, or
   `.release-please-manifest.json`.

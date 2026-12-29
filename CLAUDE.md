@@ -14,9 +14,23 @@ Keep the description short and to the point:
 
 - Open with one or two sentences on what changes and why.
 - List the user-facing changes as a few short bullets. No section per file, no restating the diff.
-- Do not write about tests: no test plan, no test counts, no coverage numbers. CI shows them.
+- Do not write about tests: no test plan, no test counts, no coverage numbers. CI shows them. The one exception is the approval that the test policy requires. Say in one line that the user approved the added, changed or removed tests, and name each expectation that changed.
+- State the result of the dual review in one line, for example "Dual review: pass, round 2".
+- When the retrieval scores change, put the scores before and after the change in the collapsed block.
 - Put long detail, such as measurements, examples or migration steps, inside a collapsed `<details><summary>…</summary>` block.
 - A breaking change ends the body with a `BREAKING CHANGE:` footer of a few sentences. The repo squash-merges, so release-please reads the PR title and body.
+- A change that makes users embed, index or pack again, or edit their configuration, is a breaking change. This also applies when the next `embed` or `index` run rebuilds everything without a configuration change, because searches fail during the rebuild. Put `!` in the PR title and say in the footer what to do.
+
+## Before you open a pull request
+
+These rules apply to every contributor, with or without the skills in `.claude/skills/`:
+
+1. Run `./pytest.sh --check-coverage`.
+2. Run `scripts/eval-gate.sh` when the change touches `opencrane/`, `pyproject.toml` or the gate itself. CI runs the same script and fails when a score is below its minimum.
+3. Review the whole diff with `/code-review`. Check every caller of the code you changed, and fix or answer each finding. After a fix, repeat the first two steps.
+4. Run the `dual-review` skill on every code change. A change to only documentation or only tests does not need it.
+
+After you open the PR, wait for CI. Do not start another PR on top of one that fails.
 
 ## GitHub Actions conventions
 
@@ -181,7 +195,7 @@ Config is auto-discovered from the file that the `extensions` key in `.opencrane
 
 ## CI/CD
 
-- **test-coverage.yml**: runs on PRs to main, enforces 100% coverage, then runs `scripts/eval-gate.sh`, which fails when a retrieval score drops below its minimum
+- **test-coverage.yml**: runs on PRs to main, enforces 100% coverage, then runs `scripts/eval-gate.sh`, which fails when a retrieval score drops below its minimum. `.claude/hooks/pr-guard.sh` blocks `gh pr create` in Claude Code until the gate and the dual review passed on the committed code
 - **release-please.yml**: on push to `main`, maintains a release PR that computes the next version from conventional commits, writes `CHANGELOG.md` and bumps `pyproject.toml`. Merging it tags and creates the GitHub release. Never hand-edit the version, changelog or tags, because release-please owns them and `.release-please-manifest.json` tracks the current version. `bump-minor-pre-major` is on, so before 1.0 a breaking change bumps the minor version, not to 1.0.0
 - **publish-pypi.yml**: publishes to PyPI on GitHub release (trusted publisher, OIDC). Also runnable manually with a tag input, needed because a release created with the default GITHUB_TOKEN cannot trigger another workflow; setting a `RELEASE_PLEASE_TOKEN` PAT removes that step
 - Actions pinned by SHA with tag comments

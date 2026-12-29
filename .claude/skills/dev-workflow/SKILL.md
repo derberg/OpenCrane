@@ -62,14 +62,33 @@ GitHub release that triggers `publish-pypi.yml` (OIDC trusted publisher).
 scripts/worktree.sh new feat/<short-name>   # 1. fresh worktree off origin/main (main checkout is read-only)
 # open .worktrees/feat-<short-name> and work THERE
 # ... make changes ...
-./pytest.sh --check-coverage                 # 2. tests must pass at 100% coverage BEFORE pushing
-# before pushing: run /simplify (or /code-review) on the diff to catch
-#   duplication and reuse misses while they are still cheap to fix
+# 2. commit, then run the checks in "Before you open a pull request"
 git push -u origin feat/<short-name>         # 3. push (needs fresh explicit user approval)
-# 4. open a PR -> test-coverage.yml runs on the PR and enforces 100% coverage
-#    (description rules: "Pull request descriptions" in CLAUDE.md, short, no test talk)
-# 5. review, then merge the PR to main
+# 4. open a PR -> test-coverage.yml enforces 100% coverage and the retrieval gate
+#    (description rules: "Pull request descriptions" in CLAUDE.md)
+# 5. wait for CI and fix a failure before you start work that builds on this PR
+# 6. review, then merge the PR to main
 ```
+
+## Before you open a pull request
+
+Run these checks on the committed branch, in this order:
+
+1. Run `./pytest.sh --check-coverage`. Tests must pass at 100% coverage.
+2. If the branch changes `opencrane/`, `pyproject.toml` or the gate itself, run `scripts/eval-gate.sh`.
+3. Run `/code-review` on the whole diff. For each function whose behavior changed, check every caller, and fix or answer each finding. After a fix, repeat the first two steps.
+4. If the branch changes code, run the `dual-review` skill. A branch with only documentation or only tests does not need it.
+
+To see how a change moves the retrieval scores, measure them before your first edit and compare them at the end:
+
+```bash
+scripts/eval-gate.sh --json {REPORT_FILE}       # before the first edit
+scripts/eval-gate.sh --baseline {REPORT_FILE}   # after the change
+```
+
+Use an absolute path outside the worktree for the report, because the script runs in a temporary directory that it deletes. A passing gate does not show that a change helps. When a change is meant to improve search, show a question that ranks better with it. If the gate has no such question, propose one to the user, because a new question changes a test fixture.
+
+The gate and the dual review each record the code they passed on, and the `pr-guard.sh` hook blocks `gh pr create` when a record is missing or older than the last change. The hook works only in Claude Code. Never write a record for a check that did not pass.
 
 ## Testing — the gate
 
@@ -99,7 +118,7 @@ How it runs:
 1. Merge normal PRs to `main`. `release-please.yml` opens (and keeps updating) a
    release PR titled `chore(main): release X.Y.Z`, computing the version from the
    conventional-commit prefixes: `fix:` → patch, `feat:` → minor,
-   `feat!:`/`BREAKING CHANGE` → major. This is why commit messages matter now —
+   `feat!:`/`BREAKING CHANGE` → minor before 1.0, major after. This is why commit messages matter now —
    they are the release input, not just style.
 2. **The release PR is the approval gate.** Review the generated version and
    changelog there; merging it is what authorises the release. **Merging it needs
@@ -155,6 +174,10 @@ If the manifest and `pyproject.toml` ever disagree, the manifest wins for the
   or before the version bump is merged to main → STOP.
 - About to modify or re-publish an existing release/version → never; PyPI rejects
   it and breaks installs.
+- About to open a PR that builds on a PR with failing CI → STOP. Fix the first PR,
+  or branch off `origin/main` when the change does not need it.
+- About to run `scripts/record-check.sh dual-review` without a `PASS` from both
+  reviewers → STOP. Run the review.
 - About to change or add a test to make a failure go away → STOP, report it, ask
   first.
 - Tempted to run `pytest` directly → use `./pytest.sh` (PYTHONPATH + venv).

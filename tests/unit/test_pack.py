@@ -1,10 +1,12 @@
 """Tests for the pack module."""
 
+import runpy
 from pathlib import Path
 from unittest.mock import patch
 
 import click
 import pytest
+import yaml
 
 from opencrane.pack import (
     pack,
@@ -456,3 +458,125 @@ def test_find_wheel_empty_dist_dir(tmp_path):
     """_find_wheel returns None when dist/ exists but has no wheels."""
     (tmp_path / "dist").mkdir()
     assert _find_wheel(tmp_path) is None
+
+
+# === Project skills ===
+
+
+@pytest.fixture()
+def skills_project(pack_dir, monkeypatch):
+    """Write config.yaml and skill folders in the workspace, without building wheels."""
+    monkeypatch.setattr("opencrane.pack.subprocess.run", lambda *a, **kw: None)
+    monkeypatch.delenv("MAPPING_FILE", raising=False)
+    monkeypatch.delenv("OPENCRANE_SKILLS_DIR", raising=False)
+
+    def write(skills, names=("docs",)):
+        config = {"sources": {"alpha": {"local": True}}, "skills": skills}
+        (pack_dir / ".opencrane" / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+        for name in names:
+            folder = pack_dir / ".opencrane" / "skills" / name
+            (folder / "references").mkdir(parents=True)
+            (folder / "SKILL.md").write_text(
+                f"---\nname: {name}\ndescription: Use for {name}.\n---\n\nBody é.\n", encoding="utf-8"
+            )
+            (folder / "references" / "a.md").write_bytes(b"line\r\n")
+        return pack_dir / ".opencrane" / "skills"
+
+    return write
+
+
+def _packed_files(output_dir: Path) -> list[str]:
+    root = output_dir / "test_mcp" / "data" / "skills"
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+@pytest.mark.unit
+def test_pack_copies_only_listed_skills_and_served_files(skills_project):
+    source = skills_project({"docs": None}, names=("docs", "draft"))
+    (source / "docs" / ".env").write_text("TOKEN=secret")
+
+    output_dir, _ = pack(name="test-mcp")
+
+    assert _packed_files(output_dir) == ["docs/SKILL.md", "docs/references/a.md"]
+    for name in ("SKILL.md", "references/a.md"):
+        packed = output_dir / "test_mcp" / "data" / "skills" / "docs" / name
+        assert packed.read_bytes() == (source / "docs" / name).read_bytes()
+
+
+@pytest.mark.unit
+def test_pack_without_skills_writes_no_skills_folder(skills_project):
+    skills_project(None)
+    output_dir, _ = pack(name="test-mcp")
+    assert not (output_dir / "test_mcp" / "data" / "skills").exists()
+
+
+@pytest.mark.unit
+def test_pack_leaves_out_skills_with_sources(skills_project, caplog):
+    skills_project({"docs": None, "secret": {"sources": ["alpha"]}}, names=("docs", "secret"))
+    output_dir, _ = pack(name="test-mcp")
+    assert _packed_files(output_dir) == ["docs/SKILL.md", "docs/references/a.md"]
+    assert "Skills left out of the package: secret." in caplog.text
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("entry", [None, {"sources": ["alpha"]}])
+def test_invalid_skill_fails_the_pack_before_it_writes(skills_project, entry):
+    source = skills_project({"docs": entry})
+    (source / "docs" / "run.sh").write_text("ls")
+    with pytest.raises(click.ClickException, match="not an instruction file"):
+        pack(name="test-mcp")
+    assert not Path(".opencrane/pack").exists()
+
+
+@pytest.mark.unit
+def test_unparseable_config_fails_the_pack(skills_project):
+    skills_project({"docs": None})
+    Path(".opencrane/config.yaml").write_text("skills: [", encoding="utf-8")
+    with pytest.raises(click.ClickException, match="cannot parse"):
+        pack(name="test-mcp")
+
+
+@pytest.mark.unit
+def test_repack_drops_a_skill_that_is_no_longer_listed(skills_project):
+    skills_project({"docs": None, "old": None}, names=("docs", "old"))
+    pack(name="test-mcp")
+    skills_project({"docs": None}, names=())
+    output_dir, _ = pack(name="test-mcp")
+    assert _packed_files(output_dir) == ["docs/SKILL.md", "docs/references/a.md"]
+
+    skills_project(None, names=())
+    pack(name="test-mcp")
+    assert not (output_dir / "test_mcp" / "data" / "skills").exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("listed, expected", [({"docs": None}, ["docs"]), (None, [])])
+def test_packed_server_serves_only_its_own_skills(
+    skills_project, tmp_path_factory, monkeypatch, listed, expected
+):
+    """The launcher ignores the .opencrane/ folder and the variable of the user."""
+    from opencrane.mcp.skills import load_project_skills
+
+    skills_project(listed)
+    output_dir, _ = pack(name="test-mcp")
+    launcher = (output_dir / "test_mcp" / "__main__.py").resolve()
+
+    user_dir = tmp_path_factory.mktemp("user")
+    skill = user_dir / ".opencrane" / "skills" / "other"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: other\ndescription: d\n---\n", encoding="utf-8")
+    (user_dir / ".opencrane" / "config.yaml").write_text("skills: {other: }\n", encoding="utf-8")
+    monkeypatch.chdir(user_dir)
+    # Set through monkeypatch, so that it restores what the launcher writes.
+    monkeypatch.setenv("OPENCRANE_SKILLS_DIR", str(user_dir / ".opencrane" / "skills"))
+    monkeypatch.setenv("MILVUS_DB_PATH", "unused")
+    monkeypatch.setenv("AI_DOCS_CHUNKS_FILE", "unused")
+
+    served = []
+
+    async def serve():
+        served.extend(skill.name for skill in load_project_skills())
+
+    monkeypatch.setattr("opencrane.mcp.server.main", serve)
+    runpy.run_path(str(launcher), run_name="__main__")
+    assert served == expected

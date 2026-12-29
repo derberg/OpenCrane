@@ -438,7 +438,7 @@ For the condition behind each tool, see [MCP tools](docs/architecture.md#mcp-too
 
 #### Package the server with `opencrane pack`
 
-The `opencrane pack` command packages the built MCP server and its data into a standalone Python package that others can run with `uvx`. Before you pack, run `opencrane build`. The command packs `.opencrane/milvus.db` and `.opencrane/chunks.json` from these fixed paths. The command has the following syntax:
+The `opencrane pack` command packages the built MCP server and its data into a standalone Python package that others can run with `uvx`. Before you pack, run `opencrane build`. The command packs `.opencrane/milvus.db` and `.opencrane/chunks.json` from these fixed paths. It also packs the skills that `.opencrane/config.yaml` lists. See [Serve skills from a package](#serve-skills-from-a-package). The command has the following syntax:
 
 ```bash
 opencrane pack [--name {NAME}] [--output {PATH}] [--version {VERSION}]
@@ -707,6 +707,7 @@ The following table lists the variables:
 | `RERANKER_MODEL` | none | Cross-encoder model that turns on the built-in reranker. See [Search modes](docs/architecture.md#search-modes). |
 | `RERANK_DEPTH` | `50` | Number of candidates the reranker reorders |
 | `RERANKER_TRUST_REMOTE_CODE` | auto | `true` or `false`. When unset, only `nomic-ai/*` reranker models can run their own code. |
+| `OPENCRANE_SKILLS_DIR` | none | Folder with skills. When it is set, the server serves every skill in this folder and ignores the top-level `skills` key in `.opencrane/config.yaml`. A package from `opencrane pack` sets it. See [Serve skills from a package](#serve-skills-from-a-package). |
 | `SCHEMA_VIEWER` | `false` | When `true`, the server adds the experimental `show_schema` tool, which shows a CRD or OpenAPI document as a tree. See [`show_schema`](docs/vector-search.md#show_schema). |
 
 #### Variables for the HTTP transport
@@ -1122,7 +1123,31 @@ A skill can contain only instructions. OpenCrane does not start when a listed sk
 
 OpenCrane does not serve hidden files, such as `.env`.
 
-The stdio transport serves all listed skills whose `sources` the caller may read. A package that you build with `opencrane pack` does not include skills. For the rules of each endpoint, see [Choose the skills of an endpoint](docs/auth.md#choose-the-skills-of-an-endpoint).
+The stdio transport serves all listed skills whose `sources` the caller may read. For the rules of each endpoint, see [Choose the skills of an endpoint](docs/auth.md#choose-the-skills-of-an-endpoint).
+
+#### Serve skills from a package
+
+The [`opencrane pack`](#package-the-server-with-opencrane-pack) command copies the listed skills into the package. A user who runs the package with `uvx` gets these skills over stdio. The packaged server serves no other skills, even when the user starts it in a directory with its own `.opencrane/skills/` folder.
+
+> [!CAUTION]
+> Everyone who can download the package can read its skills. Before you share the package, check that the skills hold nothing private.
+
+The following rules apply when you pack:
+
+- If a listed skill is not valid, the command stops before it writes the package.
+- The command leaves out a skill with `sources` and logs a warning with its name. A package has no source policy, so every user could read that skill.
+- The command does not pack hidden files or skills that `.opencrane/config.yaml` does not list.
+
+To serve the packed skills over HTTP, set `OPENCRANE_SKILLS_DIR` together with the paths of the other package data. In the following command, `{DATA_DIRECTORY}` is the `data` folder of the installed package, for example `.venv/lib/python3.12/site-packages/my_docs_mcp/data`:
+
+```bash
+MILVUS_DB_PATH={DATA_DIRECTORY}/milvus.db \
+AI_DOCS_CHUNKS_FILE={DATA_DIRECTORY}/chunks.json \
+OPENCRANE_SKILLS_DIR={DATA_DIRECTORY}/skills \
+opencrane serve --transport http
+```
+
+An endpoint that accepts anonymous callers still serves no skills by default. To serve some, name them in the `auth` entry of the `.opencrane/config.yaml` file in the directory where you start the server.
 
 ## Authentication and authorization
 

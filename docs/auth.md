@@ -501,7 +501,7 @@ The following rules and limits apply to named endpoints:
 
 ## Choose the skills of an endpoint
 
-A project can [serve skills to agents](../README.md#serve-skills-to-agents). The `skills` key of an `auth:` entry names the skills that the endpoint serves. Every name must also be in the top-level `skills:` block. The following table shows what an endpoint serves:
+A project can [serve skills to agents](../README.md#serve-skills-to-agents). The `skills` key of an `auth:` entry names the skills that the endpoint serves. Every name must also be in the top-level `skills:` block, or in the `OPENCRANE_SKILLS_DIR` folder when you [serve skills from a package](../README.md#serve-skills-from-a-package). The following table shows what an endpoint serves:
 
 | Endpoint | Without the `skills` key | With the `skills` key |
 |---|---|---|
@@ -568,7 +568,7 @@ The following notes summarize the security behavior of the HTTP transport:
   - A `custom` endpoint without a `token_verifier` or `auth_provider` hook
   - An extensions file that the `extensions:` key or `--config` names, but that does not exist
   - A `Config` class that fails to load
-  - A skill that is not valid, or that an endpoint names but the `skills:` block does not list
+  - A skill that is not valid, or that an endpoint names but the `skills:` block or the `OPENCRANE_SKILLS_DIR` folder does not contain
 - The error message names the problem and the setting to change.
 - Without an `auth:` block, or with `type: none`, OpenCrane starts without authentication. OpenCrane also starts without authentication when `.opencrane/config.yaml` does not exist.
 - Without an `extensions:` key or `--config`, OpenCrane does not load your `Config` class and logs no warning. The middleware does not run, and a `custom` endpoint refuses to start.

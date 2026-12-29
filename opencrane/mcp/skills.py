@@ -4,6 +4,9 @@ A project keeps each skill in ``.opencrane/skills/<name>/`` and lists its name
 under ``skills`` in config.yaml. A skill gives instructions to the agents that
 connect, so the server reads only listed skills and accepts only instructions:
 no scripts, and no frontmatter that grants tools.
+
+A package from ``opencrane pack`` holds no config.yaml. Its launcher sets
+``OPENCRANE_SKILLS_DIR`` to the folder with the packed skills instead.
 """
 
 import logging
@@ -18,6 +21,8 @@ from mcp.extensions.skills.types import is_skill_name
 from mcp.server import apply_extensions
 
 logger = logging.getLogger(__name__)
+
+SKILLS_DIR_ENV = "OPENCRANE_SKILLS_DIR"
 
 # The other known fields, such as allowed-tools and hooks, change what the
 # agent may do, so an unknown field is an error.
@@ -76,7 +81,7 @@ def _read_skill(name: str, folder: Path) -> SkillCatalog:
     if folder.is_symlink():
         raise SkillConfigError(f"the folder of skill {name!r}, {folder}, is a symlink")
     if not (folder / "SKILL.md").is_file():
-        raise SkillConfigError(f"skill {name!r} is listed in config.yaml, but {folder}/SKILL.md does not exist")
+        raise SkillConfigError(f"skill {name!r} has no SKILL.md file: {folder}/SKILL.md does not exist")
     try:
         catalog = SkillCatalog(folder)
     except (OSError, ValueError) as exc:
@@ -110,7 +115,45 @@ def _read_skill(name: str, folder: Path) -> SkillCatalog:
     return catalog
 
 
+def _skills_dir() -> Path | None:
+    value = os.environ.get(SKILLS_DIR_ENV)
+    return Path(value) if value else None
+
+
 def load_project_skills() -> list[ProjectSkill]:
+    """Load the skills to serve.
+
+    With ``OPENCRANE_SKILLS_DIR`` set, these are all skills in that folder, and
+    the ``skills`` key in config.yaml is ignored: a packed server can run in a
+    directory with an unrelated ``.opencrane/``. Otherwise, these are the skills
+    that config.yaml lists.
+
+    Raises:
+        SkillConfigError: When the list or a skill is invalid.
+        AuthConfigError: When config.yaml is used and cannot be parsed.
+    """
+    skills_dir = _skills_dir()
+    return load_listed_skills() if skills_dir is None else _load_skills_dir(skills_dir)
+
+
+def _load_skills_dir(skills_dir: Path) -> list[ProjectSkill]:
+    """Load every skill in *skills_dir*, sorted by name.
+
+    A missing folder means no skills, because a wheel cannot hold an empty folder.
+    """
+    if not skills_dir.is_dir():
+        logger.info(f"No project skills: {skills_dir} does not exist")
+        return []
+    names = sorted(
+        path.name for path in skills_dir.iterdir() if path.is_dir() and not path.name.startswith(".")
+    )
+    return [
+        ProjectSkill(name, _parse_entry(name, None, set()), _read_skill(name, skills_dir / name))
+        for name in names
+    ]
+
+
+def load_listed_skills() -> list[ProjectSkill]:
     """Load the skills that config.yaml lists, in the order of the list.
 
     Raises:
@@ -118,7 +161,6 @@ def load_project_skills() -> list[ProjectSkill]:
         AuthConfigError: When config.yaml cannot be parsed.
     """
     from opencrane.mcp.auth.config_model import load_mapping_data
-    from opencrane.mcp.server import _get_source_keys
 
     mapping_file = _mapping_file()
     data = load_mapping_data(mapping_file)
@@ -127,6 +169,8 @@ def load_project_skills() -> list[ProjectSkill]:
         return []
     if not isinstance(listed, dict):
         raise SkillConfigError(f"skills must be a mapping of skill names, got {type(listed).__name__}")
+    from opencrane.mcp.server import _get_source_keys
+
     known_sources = set(_get_source_keys())
     return [
         ProjectSkill(
@@ -146,16 +190,18 @@ def endpoint_skills(auth_config, path: str) -> list[ProjectSkill]:
     its entry names some.
 
     Raises:
-        SkillConfigError: When the endpoint names a skill that ``skills`` does not list.
+        SkillConfigError: When the endpoint names a skill that is not among the loaded ones.
     """
     skills = load_project_skills()
     named = auth_config.skills
     if named is not None:
         unknown = sorted(set(named) - {skill.name for skill in skills})
         if unknown:
+            skills_dir = _skills_dir()
             raise SkillConfigError(
-                f"the auth entry of {path} names the skills {unknown}, which the top-level "
-                "skills key in config.yaml does not list"
+                f"the auth entry of {path} names the skills {unknown}, which "
+                + ("the top-level skills key in config.yaml does not list" if skills_dir is None
+                   else f"the {SKILLS_DIR_ENV} folder {skills_dir} does not contain")
             )
         return [skill for skill in skills if skill.name in named]
     if skills and (auth_config.type == "none" or auth_config.allow_anonymous):

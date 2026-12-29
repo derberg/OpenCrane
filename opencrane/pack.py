@@ -71,6 +71,38 @@ def _find_wheel(output: Path) -> Path | None:
     return None
 
 
+def _load_packable_skills() -> list:
+    """Load the listed skills that a package may hold.
+
+    Every listed skill is validated, so an invalid one fails the pack. A skill
+    with ``sources`` is left out: a package has no source policy, so every user
+    of the package could read the skill.
+    """
+    from opencrane.mcp.auth.config_model import AuthConfigError
+    from opencrane.mcp.skills import SkillConfigError, load_listed_skills
+
+    try:
+        skills = load_listed_skills()
+    except (AuthConfigError, SkillConfigError) as exc:
+        raise click.ClickException(f"Cannot pack the project skills: {exc}") from exc
+    restricted = [skill.name for skill in skills if skill.sources]
+    if restricted:
+        logger.warning(
+            "Skills left out of the package: %s. They have 'sources' in config.yaml, and a "
+            "package cannot limit who reads a skill.",
+            ", ".join(restricted),
+        )
+    return [skill for skill in skills if not skill.sources]
+
+
+def _remove(path: Path) -> None:
+    """Remove the file, link or folder that an earlier pack left at *path*, if any."""
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
 def pack(
     name: str, version: str = "1.0.0", output: Path | None = None
 ) -> tuple[Path, Path | None]:
@@ -107,6 +139,8 @@ def pack(
             "folder with --output, because pack removes build/, dist/ and *.egg-info in it."
         )
 
+    skills = _load_packable_skills()
+
     # 4. Derive module_name (hyphens and dots to underscores)
     module_name = re.sub(r"[-.]", "_", name)
 
@@ -139,12 +173,22 @@ def pack(
     # Remove the database an earlier pack left, so no stale segment is packed.
     # A pack from before Milvus Lite 3 left a single file there.
     packed_db = data_dir / "milvus.db"
-    if packed_db.is_symlink() or packed_db.is_file():
-        packed_db.unlink()
-    elif packed_db.is_dir():
-        shutil.rmtree(packed_db)
+    _remove(packed_db)
     shutil.copytree(milvus_db, packed_db)
     shutil.copy2(chunks_json, data_dir / "chunks.json")
+
+    # An earlier pack under another --name left its skills in another module folder.
+    # The database next to them tells such a folder from one that the user added.
+    for earlier_db in output.glob("*/data/milvus.db"):
+        _remove(earlier_db.parent / "skills")
+    # Write the validated content instead of copying the folder, which can also
+    # hold hidden files, such as .env, that the server never serves.
+    packed_skills = data_dir / "skills"
+    for skill in skills:
+        for path, content in skill.catalog.files.items():
+            target = packed_skills / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(content.encode("utf-8"))
 
     # Copy metadata-schema.md from the installed package
     try:

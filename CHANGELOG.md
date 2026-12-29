@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.45.0](https://github.com/derberg/OpenCrane/compare/v0.44.0...v0.45.0) (2026-12-29)
+
+
+### Features
+
+* include project skills in packages built with `opencrane pack` ([#153](https://github.com/derberg/OpenCrane/issues/153)) ([24b7f9f](https://github.com/derberg/OpenCrane/commit/24b7f9fe26ad1445430f09ec532d20db29547604))
+
 ## [0.44.0](https://github.com/derberg/OpenCrane/compare/v0.43.0...v0.44.0) (2026-12-28)
 
 

@@ -398,6 +398,9 @@ def main():
     data_dir = Path(__file__).parent / "data"
     os.environ.setdefault("MILVUS_DB_PATH", str(data_dir / "milvus.db"))
     os.environ.setdefault("AI_DOCS_CHUNKS_FILE", str(data_dir / "chunks.json"))
+    # Set even when the package has no skills. Otherwise, the server would serve
+    # the skills of an OpenCrane project in the user's working directory.
+    os.environ["OPENCRANE_SKILLS_DIR"] = str(data_dir / "skills")
 
     import asyncio
     from opencrane.mcp.server import main as serve_main
@@ -436,7 +439,7 @@ include = ["{module_name}*"]
 PACK_README = '''\
 # {name}
 
-This package is a Model Context Protocol (MCP) server for documentation search, built with [OpenCrane](https://github.com/derberg/OpenCrane). It contains the search index, so it needs no build step.
+This package is a Model Context Protocol (MCP) server for documentation search, built with [OpenCrane](https://github.com/derberg/OpenCrane). It contains the search index, and the skills of the project if there are any, so it needs no build step.
 
 ## Use the package locally
 
@@ -457,7 +460,7 @@ claude mcp add {name} -- uvx --from "git+https://github.com/{{OWNER}}/{name}" {n
 ## Share the package through PyPI
 
 > [!CAUTION]
-> `twine upload` publishes the package, including the search index of your documentation, on the public PyPI. PyPI does not accept the same version again, even after you delete it. Upload only documentation that anyone may read.
+> `twine upload` publishes the package, including the search index of your documentation and the packed skills, on the public PyPI. PyPI does not accept the same version again, even after you delete it. Upload only documentation and skills that anyone may read.
 
 To build the package and upload it to PyPI, run the following commands in this directory:
 

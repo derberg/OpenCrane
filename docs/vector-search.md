@@ -105,7 +105,7 @@ docker run -p 8000:8000 {REGISTRY}/{IMAGE_NAME}:latest
 
 ## Share the server as a `uvx` package
 
-To package the built server with its Milvus database and chunks file, run the following command:
+To package the built server with its Milvus database, its chunks file, and the [skills of your project](../README.md#serve-skills-from-a-package), run the following command:
 
 ```bash
 opencrane pack --name {PACKAGE_NAME}

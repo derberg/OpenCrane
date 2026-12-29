@@ -707,7 +707,7 @@ The following table lists the variables:
 | `RERANKER_MODEL` | none | Cross-encoder model that turns on the built-in reranker. See [Search modes](docs/architecture.md#search-modes). |
 | `RERANK_DEPTH` | `50` | Number of candidates the reranker reorders |
 | `RERANKER_TRUST_REMOTE_CODE` | auto | `true` or `false`. When unset, only `nomic-ai/*` reranker models can run their own code. |
-| `OPENCRANE_SKILLS_DIR` | none | Folder with skills. When it is set, the server serves every skill in this folder and ignores the top-level `skills` key in `.opencrane/config.yaml`. A package from `opencrane pack` sets it. See [Serve skills from a package](#serve-skills-from-a-package). |
+| `OPENCRANE_SKILLS_DIR` | none | Folder with skills. When it is set, the server serves every skill in this folder and ignores the top-level `skills` key in `.opencrane/config.yaml`, including its `sources` limits. A package from `opencrane pack` sets it. See [Serve skills from a package](#serve-skills-from-a-package). |
 | `SCHEMA_VIEWER` | `false` | When `true`, the server adds the experimental `show_schema` tool, which shows a CRD or OpenAPI document as a tree. See [`show_schema`](docs/vector-search.md#show_schema). |
 
 #### Variables for the HTTP transport

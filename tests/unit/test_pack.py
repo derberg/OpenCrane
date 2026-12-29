@@ -552,9 +552,12 @@ def test_repack_drops_a_skill_that_is_no_longer_listed(skills_project):
 @pytest.mark.unit
 def test_repack_under_another_name_drops_the_earlier_skills(skills_project):
     skills_project({"docs": None, "old": None}, names=("docs", "old"))
-    pack(name="earlier-mcp")
+    output_dir, _ = pack(name="earlier-mcp")
+    user_folder = output_dir / "tests" / "data" / "skills"
+    user_folder.mkdir(parents=True)
     skills_project({"docs": None}, names=())
-    output_dir, _ = pack(name="test-mcp")
+    pack(name="test-mcp")
+    assert user_folder.is_dir()
     assert not (output_dir / "earlier_mcp" / "data" / "skills").exists()
     assert _packed_files(output_dir) == ["docs/SKILL.md", "docs/references/a.md"]
 

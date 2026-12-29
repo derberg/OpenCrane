@@ -47,3 +47,6 @@ opencrane eval "$FIXTURES/questions.yaml" \
     --min keyword.recall@5=0.95 --min keyword.mrr=0.84 \
     --min hybrid.recall@1=0.82 --min hybrid.recall@5=0.95 --min hybrid.mrr=0.94 \
     "$@"
+
+# The scores passed, so a failure to record them must not fail the gate.
+"$ROOT/scripts/record-check.sh" eval-gate || true

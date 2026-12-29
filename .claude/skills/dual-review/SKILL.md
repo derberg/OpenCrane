@@ -1,59 +1,35 @@
 ---
 name: dual-review
-description: Use before merging an OpenCrane branch that changes how an index is stored or read, a dependency's major version (mcp, pymilvus, milvus-lite, sentence-transformers, transformers, torch), the HTTP authentication or source policy, the MCP tool names, schemas or output text, the generated Dockerfile, container_env or opencrane pack, or the release and CI workflows. Two new reviewers with the same rubric must both pass. Fix and review again for at most three rounds, then the user decides.
+description: Use on every OpenCrane branch that changes code, before you open the pull request. Code means the package, the scripts, the hooks, the workflows, and the build and release configuration. Skip it only for a branch with only documentation or only tests. Two new reviewers with the same rubric must both pass. Fix and review again for at most three rounds, then the user decides.
 ---
 
 # Dual review
 
-One reviewer finds only the defects in the parts it happens to read. Some changes break every deployed index, or show a caller documents that the caller may not read, when a reviewer misses one defect. On those changes, two reviewers must both pass. Both get the same rubric, and neither can see the verdict of the other.
+One reviewer finds only the defects in the parts it happens to read. One missed defect can break every deployed index, or show a caller documents that the caller may not read. On every code change, two reviewers must both pass. Both get the same rubric, and neither can see the verdict of the other.
 
 This skill adapts ECC's `santa-method` (MIT license, Ronald Skelton and Affaan Mustafa), by way of the BeepBeep repository.
 
-Dual review runs in addition to the other reviews and never replaces them. The superpowers per-task and final reviews and `/code-review` all still run. Dual review is one more gate before a branch in scope merges. It checks the branch against the rubric only, so it does not replace a review of the whole branch.
+Dual review runs in addition to the other reviews and never replaces them. The superpowers per-task and final reviews and `/code-review` all still run. Dual review is one more gate before the pull request opens. It checks the branch against the rubric only, so it does not replace a review of the whole branch.
 
 ## In scope
 
-Run dual review when the branch changes any of the following:
+Run dual review on every branch that changes code, before you open the pull request. Code is any of the following:
 
-- The index and its settings:
-  - `opencrane/mcp/services/milvus_client.py`
-  - `opencrane/mcp/init_vector_db.py`
-  - `opencrane/mcp/services/embedding_settings.py`
-  - The format of `chunks.json` or `embeddings.json`
-  - A new or renamed Milvus column
-- A dependency bound in `pyproject.toml` that crosses a major version or removes a cap, for one of these packages:
-  - `mcp`
-  - `pymilvus`
-  - `milvus-lite`
-  - `sentence-transformers`
-  - `transformers`
-  - `torch`
-- Access to the server:
-  - `opencrane/mcp/auth/`
-  - The `middleware`, `token_verifier` or `auth_provider` hooks
-  - `resolve_allowed_sources`
-  - The per-caller tool list in `opencrane/mcp/http_server.py`
-- The MCP surface:
-  - A built-in tool name, input schema or output text
-  - The server `instructions`
-  - `BUILTIN_TOOL_NAMES`
-  - The `ExtraTool` API
-- What ships to users:
-  - `opencrane/templates.py` (Dockerfile)
-  - `opencrane/container_env.py`
-  - `opencrane/pack.py`
-- Release and CI files:
-  - `.github/workflows/`
-  - `release-please-config.json`
-  - `.release-please-manifest.json`
+- The package in `opencrane/`
+- Scripts in `scripts/`, and `pytest.sh`
+- Hooks in `.claude/hooks/`, and `.claude/settings.json`
+- Workflows in `.github/`
+- Build and release configuration: `pyproject.toml`, `pytest.ini`, `release-please-config.json` and `.release-please-manifest.json`
 
-Everything else is out of scope, for example chunking strategies, and changes to only docs or only tests. Run the deterministic checks first: `./pytest.sh --check-coverage` must pass before dual review starts. Dual review covers what tests cannot check.
+A branch with only documentation or only tests is out of scope. Run the deterministic checks first. `./pytest.sh --check-coverage` must pass before dual review starts, and `scripts/eval-gate.sh` too when the branch changes `opencrane/` or `pyproject.toml`. Dual review covers what these checks cannot find.
+
+When a contributor opened the pull request, run dual review again before you merge a change that a domain rubric covers. The first review ran in the author's session.
 
 ## Procedure
 
 Run dual review in these steps:
 
-1. Pick the rubric for the domain from the two rubric sections of this file. A branch can need both rubrics. Copy the rubric word for word. Under it, add the binding requirements of the branch from its plan, issue or PR description.
+1. Take the rubric for every code change. Add each domain rubric that covers a part of the branch. Copy the rubrics word for word. Under them, add the binding requirements of the branch from its plan, issue or PR description.
 2. Write the diff to a file: `git diff origin/main...HEAD > <scratch>/diff.patch`.
 3. Dispatch two `general-purpose` subagents as reviewers in one message, so that they run in parallel. Set the model of each one explicitly to the most capable model. Give both the same prompt, from the template in the Reviewer prompt section, with the same inputs:
    - The requirements
@@ -62,8 +38,8 @@ Run dual review in these steps:
    - The worktree path
 
    Append the block from the `review-calibration` skill to the prompt. Under that block, BLOCKING means a Critical or Important finding, and the "Low confidence" items go to NON-BLOCKING. Never pass the output of one reviewer to the other, and never include your own assessment.
-4. When both reviewers return `PASS`, dual review is done. Record the result in the PR body, for example "dual review: pass, round N". Otherwise, merge the two lists of blocking issues and remove the duplicates. Treat every issue that either reviewer raised as real, unless you can show from the code that the issue is wrong. When you reject an issue, give the reason in the PR body. When one reviewer misses an issue that the other reviewer found, that missed issue is the case dual review exists to catch, not a tie.
-5. Fix only the flagged issues, with the instruction "fix only these issues; no refactors, no unrequested changes". Then run `./pytest.sh --check-coverage` again. When a fix needs a test to change, or a test to be added or removed, get the user's approval first (see "Test policy" in CLAUDE.md).
+4. When both reviewers return `PASS`, dual review is done. Run `scripts/record-check.sh dual-review`, so that the `pr-guard.sh` hook allows `gh pr create`. State the result in the PR body, for example "Dual review: pass, round N". Otherwise, merge the two lists of blocking issues and remove the duplicates. Treat every issue that either reviewer raised as real, unless you can show from the code that the issue is wrong. When you reject an issue, give the reason in the PR body. When one reviewer misses an issue that the other reviewer found, that missed issue is the case dual review exists to catch, not a tie.
+5. Fix only the flagged issues, with the instruction "fix only these issues; no refactors, no unrequested changes". Commit the fix, then run `./pytest.sh --check-coverage` again, and `scripts/eval-gate.sh` when it applies. When a fix needs a test to change, or a test to be added or removed, get the user's approval first (see "Test policy" in CLAUDE.md).
 6. Review the change again with two new reviewers, not the previous ones. Never tell them that the review is a second round.
 7. If three rounds end without both reviewers passing, stop. Give the user the open issues, each with what both reviewers wrote.
 
@@ -81,7 +57,7 @@ and a clean change passes.
 {EXCERPT_FROM_THE_PLAN_ISSUE_OR_PR_DESCRIPTION}
 
 ## Rubric
-{DOMAIN_RUBRIC_WORD_FOR_WORD_AND_BRANCH_REQUIREMENTS}
+{RUBRICS_WORD_FOR_WORD_AND_BRANCH_REQUIREMENTS}
 
 ## Under review
 Diff: {DIFF_FILE_PATH}
@@ -100,6 +76,41 @@ NON-BLOCKING: [suggestions, at most five]
 VERDICT is PASS only when nothing is blocking.
 ```
 
+## Rubric for every code change
+
+The following rubric covers every branch in scope:
+
+- The change does what the requirements say, also for the inputs that the
+  tests leave out.
+- Every caller of a function whose behavior changed still gets a correct
+  result. The reviewer lists the callers that they read.
+- Two entries that share a name, a repository or a path do not overwrite each
+  other, and concurrent work does not write to the same place.
+- An error reaches the user or the agent as an error. No path hides it or
+  returns an empty result instead.
+- A test fails without the change. A changed or removed test has the user's
+  approval stated in the requirements or the PR body.
+- A change that makes users embed, index or pack again, or edit their
+  configuration, has `!` in the PR title and a `BREAKING CHANGE:` footer that
+  says what to do.
+- Every statement in CLAUDE.md, README.md and `docs/` that the change makes
+  false is updated.
+
+## Rubric for search and ranking
+
+The following rubric covers chunking, embedding, keyword search, fusion and the reranker:
+
+- Embeddings, BM25 and the reranker read the same text for the same chunk,
+  also when the content starts with `[` or `{` or is not valid JSON.
+- `scripts/eval-gate.sh` passes, and the requirements give the scores before
+  and after the change. A score that drops has a reason that the user
+  accepted.
+- A change that is meant to improve search shows a question that ranks better
+  with it. A count of changed chunks is not such evidence.
+- A change to the embedded text bumps the version in
+  `opencrane/shared/utils/search_text.py`, and documentation that keeps its
+  text does not rebuild.
+
 ## Rubric for index, dependencies and shipping
 
 The following rubric covers the index, the dependencies and what ships to users:
@@ -117,11 +128,6 @@ The following rubric covers the index, the dependencies and what ships to users:
 - Each dependency floor is a version the tests ran on, each ceiling is below
   the next major, no allowed version has a known advisory or compromise, and
   a cap is removed only when the reason in its comment is gone.
-- A change that makes users rebuild, re-index, re-pack or edit their
-  configuration has `!` in the PR title and a `BREAKING CHANGE:` footer that
-  says what to do.
-- Every statement in CLAUDE.md, README.md and `docs/` that the change makes
-  false is updated.
 - A test changes only where the behavior it checks changed; no assert is
   weakened or deleted to make the suite pass.
 

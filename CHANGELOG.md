@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.46.0](https://github.com/derberg/OpenCrane/compare/v0.45.0...v0.46.0) (2026-12-30)
+
+
+### ⚠ BREAKING CHANGES
+
+* when your documentation has YAML examples, or text after a code block or a list, run `opencrane embed` and then `opencrane index` after the upgrade. The first command embeds all chunks again, and the second one rebuilds the collection. Searches fail until the rebuild finishes. You do not need to change your configuration.
+* `opencrane fetch` no longer fetches the auto-discovered copy of a repository when an entry with `manual: true` or `local: true` points to that repository or has its name as the path key. The old entry and its files stay, but the fetch does not update them. To keep fetching the `docs` directory of that repository, set `manual: true` on the old entry in `.opencrane/config.yaml`. For the repository that you run the fetch in, use an entry with `local: true` instead. To remove the old content, delete the entry and its directories in `.opencrane/sources/` and `.opencrane/llmstxt/`.
+* when your documentation has Kubernetes CRDs, run `opencrane embed` and then `opencrane index` after the upgrade. The first command embeds all chunks again, and the second one rebuilds the collection. Searches fail until the rebuild finishes. You do not need to change your configuration.
+
+### Features
+
+* put the CRD kind in the search text of CRD chunks ([91c3287](https://github.com/derberg/OpenCrane/commit/91c3287a8e0288b8953a5ffb192591a50af68253))
+* put the heading path above text chunks without a heading ([#149](https://github.com/derberg/OpenCrane/issues/149)) ([3e14046](https://github.com/derberg/OpenCrane/commit/3e140463de3a25864d2594c237a88695717d8826))
+
+
+### Bug Fixes
+
+* fetch every manual source when several share a repository ([#152](https://github.com/derberg/OpenCrane/issues/152)) ([f7e8d64](https://github.com/derberg/OpenCrane/commit/f7e8d64ea844a7bdc79e784d5c4fce93bf13f8d5))
+
 ## [0.45.0](https://github.com/derberg/OpenCrane/compare/v0.44.0...v0.45.0) (2026-12-29)
 
 

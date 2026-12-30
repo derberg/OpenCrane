@@ -5,8 +5,10 @@ from typing import Any, Dict, List
 # Version of the embedded text. ``embed`` and ``index`` record it, so a corpus
 # that an older version embedded is embedded and indexed again.
 # 1: the chunk content only. 2: chunks of tree walkers start with their path.
+# 3: the path of a CRD chunk starts with the kind of the CRD.
 PLAIN_TEXT_FORMAT = 1
 NAMED_TEXT_FORMAT = 2
+KIND_TEXT_FORMAT = 3
 
 
 def element_path(content: Any, metadata: Dict[str, Any] | None) -> str:
@@ -18,7 +20,20 @@ def element_path(content: Any, metadata: Dict[str, Any] | None) -> str:
     """
     if not isinstance(content, (dict, list)):
         return ""
-    return str((metadata or {}).get("breadcrumb_path") or "")
+    path = str((metadata or {}).get("breadcrumb_path") or "")
+    kind = crd_kind(content, metadata)
+    return f"{kind}: {path}" if kind and path else path
+
+
+def crd_kind(content: Any, metadata: Dict[str, Any] | None) -> str:
+    """The kind of the CRD that a tree walker chunk comes from, or an empty string.
+
+    The path of a CRD chunk starts at ``spec.versions[0]``, so without the kind
+    the same schema in two CRDs gives the same text apart from the path.
+    """
+    if not isinstance(content, (dict, list)):
+        return ""
+    return str((metadata or {}).get("crd_kind") or "")
 
 
 def search_text(text: str, content: Any, metadata: Dict[str, Any] | None) -> str:
@@ -30,9 +45,11 @@ def search_text(text: str, content: Any, metadata: Dict[str, Any] | None) -> str
 def text_format(chunks: List[Dict[str, Any]]) -> int:
     """The version of the embedded text that *chunks* need.
 
-    A corpus without tree walker chunks keeps the old version, because its text
-    is the same and it needs no new embeddings.
+    A corpus keeps the oldest version that gives its text, so an upgrade embeds
+    it again only when its text changes.
     """
+    if any(crd_kind(chunk.get("content"), chunk.get("metadata")) for chunk in chunks):
+        return KIND_TEXT_FORMAT
     if any(element_path(chunk.get("content"), chunk.get("metadata")) for chunk in chunks):
         return NAMED_TEXT_FORMAT
     return PLAIN_TEXT_FORMAT

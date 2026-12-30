@@ -15,6 +15,7 @@ import yaml
 from functools import partial
 from pathlib import Path
 from typing import List
+from urllib.parse import urlparse
 import jsonschema
 from mcp import MCPError
 from mcp.server import Server
@@ -288,6 +289,10 @@ def check_embedding_settings() -> None:
     )
 
 
+# The URL schemes that pymilvus connects to as a server.
+_SERVER_URL_SCHEMES = {"unix", "http", "https", "tcp", "grpc"}
+
+
 class IndexNotReady(RuntimeError):
     """A stdio server has no index to search yet."""
 
@@ -296,7 +301,7 @@ def _stdio_lite_path() -> str | None:
     """The local Milvus Lite path of a stdio server, else ``None``."""
     lite_path = milvus_lite_path()
     # MILVUS_DB_PATH also accepts the URL of a Milvus server.
-    if not _copy_lite_index or lite_path is None or lite_path.startswith("http"):
+    if not _copy_lite_index or lite_path is None or urlparse(lite_path).scheme in _SERVER_URL_SCHEMES:
         return None
     return lite_path
 

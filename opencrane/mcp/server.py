@@ -29,6 +29,7 @@ from opencrane.mcp.services.embedding_settings import (
     resolve_embedding_settings,
     with_model_prompts,
 )
+from opencrane.mcp.services.index_copy import copy_index
 from opencrane.mcp.services.milvus_client import MilvusService, milvus_lite_path
 from opencrane.mcp.services.keyword_search import KeywordSearchService
 from opencrane.mcp.services.reranker import CrossEncoderReranker, apply_reranker
@@ -60,6 +61,10 @@ _embedding_settings: EmbeddingSettings | None = None
 # MILVUS_HOST does not hold up the stdio handshake for the pymilvus default.
 _STARTUP_CONNECT_TIMEOUT = 3.0
 _milvus_service = None
+# True while the stdio server runs. It opens a private copy of a Milvus Lite
+# index, because every MCP client starts its own server. Not a context variable:
+# extra tools can connect from a thread that has no copy of the context.
+_copy_lite_index = False
 _keyword_service = None
 _reranker = None
 _reranker_resolved = False
@@ -282,6 +287,13 @@ def check_embedding_settings() -> None:
         f"query prompt {settings.query_prompt!r} (from {settings.query_prompt_source})"
     )
 
+
+def _stdio_index_missing() -> bool:
+    """Whether this is a stdio server whose Milvus Lite index does not exist yet."""
+    lite_path = milvus_lite_path()
+    return _copy_lite_index and lite_path is not None and not os.path.exists(lite_path)
+
+
 def _connect_milvus(connect_timeout: float | None = None):
     """Create the Milvus service once; ``connect_timeout`` bounds the first connect."""
     global _milvus_service
@@ -289,6 +301,13 @@ def _connect_milvus(connect_timeout: float | None = None):
         with _service_init_lock:
             if _milvus_service is None:
                 kwargs = {"connect_timeout": connect_timeout} if connect_timeout is not None else {}
+                lite_path = milvus_lite_path()
+                if _stdio_index_missing():
+                    # Milvus Lite would create the database and keep it locked,
+                    # so 'opencrane index' could not write it.
+                    raise RuntimeError(f"No index at {lite_path}. Run 'opencrane index' first.")
+                if _copy_lite_index and lite_path is not None and os.path.isdir(lite_path):
+                    kwargs["lite_path"] = copy_index(lite_path)
                 service = MilvusService(**kwargs)
                 # Milvus Lite 3 does not keep a collection loaded across
                 # processes, and a released collection rejects every search and
@@ -634,10 +653,13 @@ def _get_indexed_chunk_types() -> set[str]:
     column, never the corpus) and cached, so the server can tailor its tool list
     without loading chunks into memory and without depending on a sidecar file
     that could get separated from the database. A failed read gives an empty set
-    that is not cached, so the next call reads again.
+    that is not cached, so the next call reads again. So does a stdio server
+    without an index, which still lists the tools that need no chunk type.
     """
     global _chunk_types_cache
     if _chunk_types_cache is None:
+        if _stdio_index_missing():
+            return set()
         milvus = get_milvus_service()
         try:
             _chunk_types_cache = milvus.distinct_chunk_types()
@@ -2822,6 +2844,15 @@ def _add_stdio_skills() -> None:
 
 async def main():
     """Main entry point for the MCP server."""
+    global _copy_lite_index
+    _copy_lite_index = True
+    try:
+        await _serve_stdio()
+    finally:
+        _copy_lite_index = False
+
+
+async def _serve_stdio():
     global _extra_tools
     _extra_tools = load_extra_tools()
 

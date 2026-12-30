@@ -107,7 +107,7 @@ Milvus runs in one of the following deployment modes:
 
 The `opencrane serve` command starts the MCP server on top of the indexed data. The server supports the following transport modes:
 
-- stdio: for local MCP clients such as Claude Code or Cursor
+- stdio: for local MCP clients such as Claude Code or Cursor. Each client starts its own server. In Milvus Lite mode, each server searches a temporary copy of the index, because Milvus Lite 3 lets only one process open a database.
 - HTTP: for containerized or remote deployments, such as the container that `opencrane init` sets up
 
 ## MCP tools

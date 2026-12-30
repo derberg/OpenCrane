@@ -29,7 +29,7 @@ from opencrane.mcp.services.embedding_settings import (
     resolve_embedding_settings,
     with_model_prompts,
 )
-from opencrane.mcp.services.index_copy import copy_index
+from opencrane.mcp.services.index_copy import can_copy, copy_index, discard_copy
 from opencrane.mcp.services.milvus_client import MilvusService, milvus_lite_path
 from opencrane.mcp.services.keyword_search import KeywordSearchService
 from opencrane.mcp.services.reranker import CrossEncoderReranker, apply_reranker
@@ -288,35 +288,68 @@ def check_embedding_settings() -> None:
     )
 
 
-def _stdio_index_missing() -> bool:
-    """Whether this is a stdio server whose Milvus Lite index does not exist yet."""
+class IndexNotReady(RuntimeError):
+    """A stdio server has no index to search yet."""
+
+
+def _stdio_lite_path() -> str | None:
+    """The local Milvus Lite path of a stdio server, else ``None``."""
     lite_path = milvus_lite_path()
-    return _copy_lite_index and lite_path is not None and not os.path.exists(lite_path)
+    # MILVUS_DB_PATH also accepts the URL of a Milvus server.
+    if not _copy_lite_index or lite_path is None or lite_path.startswith("http"):
+        return None
+    return lite_path
+
+
+def _open_index_copy(lite_path: str) -> MilvusService:
+    """Open a private copy of the index, and delete the copy when it cannot serve."""
+    copy = copy_index(lite_path)
+    try:
+        service = MilvusService(lite_path=copy)
+        if not service.client.has_collection(service.collection_name):
+            # The copy never gets the collection, so a later call copies again.
+            raise IndexNotReady(
+                f"The index at {lite_path} has no collection {service.collection_name!r}. "
+                "Run 'opencrane index' first."
+            )
+        service.load_collection()
+    except BaseException:
+        discard_copy(copy)
+        raise
+    return service
+
+
+def _open_index(connect_timeout: float | None) -> MilvusService:
+    lite_path = _stdio_lite_path()
+    if lite_path is not None:
+        if not os.path.exists(lite_path):
+            # Milvus Lite would create the database and keep it locked, so
+            # 'opencrane index' could not write it.
+            raise IndexNotReady(f"No index at {lite_path}. Run 'opencrane index' first.")
+        # MilvusService explains a file, which is a Milvus Lite 2 database.
+        if os.path.isdir(lite_path) and can_copy():
+            return _open_index_copy(lite_path)
+    kwargs = {"connect_timeout": connect_timeout} if connect_timeout is not None else {}
+    service = MilvusService(**kwargs)
+    # Milvus Lite 3 does not keep a collection loaded across processes, and a
+    # released collection rejects every search and lookup. Loading a loaded
+    # collection is a no-op.
+    if service.client.has_collection(service.collection_name):
+        service.load_collection()
+    return service
 
 
 def _connect_milvus(connect_timeout: float | None = None):
-    """Create the Milvus service once; ``connect_timeout`` bounds the first connect."""
+    """Create the Milvus service once; ``connect_timeout`` bounds the first connect.
+
+    A failed connect or load raises to the caller and the service is not
+    cached, so the next call connects and loads again.
+    """
     global _milvus_service
     if _milvus_service is None:
         with _service_init_lock:
             if _milvus_service is None:
-                kwargs = {"connect_timeout": connect_timeout} if connect_timeout is not None else {}
-                lite_path = milvus_lite_path()
-                if _stdio_index_missing():
-                    # Milvus Lite would create the database and keep it locked,
-                    # so 'opencrane index' could not write it.
-                    raise RuntimeError(f"No index at {lite_path}. Run 'opencrane index' first.")
-                if _copy_lite_index and lite_path is not None and os.path.isdir(lite_path):
-                    kwargs["lite_path"] = copy_index(lite_path)
-                service = MilvusService(**kwargs)
-                # Milvus Lite 3 does not keep a collection loaded across
-                # processes, and a released collection rejects every search and
-                # lookup. Loading a loaded collection is a no-op. A failed load
-                # raises to the caller and the service is not cached, so the
-                # next call connects and loads again.
-                if service.client.has_collection(service.collection_name):
-                    service.load_collection()
-                _milvus_service = service
+                _milvus_service = _open_index(connect_timeout)
     return _milvus_service
 
 
@@ -658,9 +691,10 @@ def _get_indexed_chunk_types() -> set[str]:
     """
     global _chunk_types_cache
     if _chunk_types_cache is None:
-        if _stdio_index_missing():
+        try:
+            milvus = get_milvus_service()
+        except IndexNotReady:
             return set()
-        milvus = get_milvus_service()
         try:
             _chunk_types_cache = milvus.distinct_chunk_types()
         except Exception as exc:

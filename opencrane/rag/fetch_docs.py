@@ -78,8 +78,27 @@ def main(config=None):
             repos = []
 
         # Fetch manual repositories from mapping file
-        manual_repos = []
-        manual_repo_metadata = {}  # Store org_name for each manual repo
+        # One (repo, metadata) pair for each manual source. Several sources can
+        # share a repository with different docs_path values, so the metadata
+        # stays with its source instead of being keyed by repository name.
+        manual_entries = []
+
+        # The manual or local source that owns each path key and each repository of this
+        # organization, in lower case. Read before the filters and the fetch
+        # below, so a source that they skip or that fails keeps its files.
+        path_key_owners = {}
+        repo_owners = {}
+        for path_key, source_config in source_mapping.get_all_sources().items():
+            if not (source_config.get("manual") or source_config.get("local")):
+                continue
+            url = source_config.get("url") or ""
+            is_github = source_config.get("type", "github") == "github" and "github.com" in url
+            owned = parse_github_url(url) if is_github else None
+            if owned == (config.org_name, current_repo_name) and not source_config.get("local"):
+                continue  # the self-reference is skipped below, so it owns nothing
+            path_key_owners[path_key.lower()] = path_key
+            if owned and owned[0].lower() == (config.org_name or "").lower():
+                repo_owners.setdefault(owned[1].lower(), path_key)
 
         for path_key, source_config in source_mapping.get_all_sources().items():
             # Skip local sources — they are read directly from the filesystem
@@ -118,8 +137,11 @@ def main(config=None):
                 try:
                     logger.info(f"Fetching manual repo: {org_name}/{repo_name}")
                     manual_repo = repo_fetcher.get_manual_repo(org_name, repo_name)
-                    manual_repos.append(manual_repo)
-                    manual_repo_metadata[manual_repo.name] = {
+                    # GitHub redirects the old name of a renamed repository, and
+                    # auto-discovery returns the new one
+                    if org_name.lower() == (config.org_name or "").lower():
+                        repo_owners.setdefault(manual_repo.name.lower(), path_key)
+                    manual_entries.append((manual_repo, {
                         "org_name": org_name,
                         "path_key": path_key,
                         "url": url,
@@ -129,14 +151,23 @@ def main(config=None):
                             for k in ("sha", "tag", "release", "branch")
                             if k in source_config
                         } or None,
-                    }
+                    }))
                 except Exception as e:
                     logger.error(f"Failed to fetch manual repo {org_name}/{repo_name}: {e}")
 
-        logger.info(f"Fetched {len(manual_repos)} manual repositories")
+        logger.info(f"Fetched {len(manual_entries)} manual repositories")
 
-        # Combine auto-discovered and manual repos
-        all_repos = repos + manual_repos
+        # Combine auto-discovered and manual repos. A manual source replaces the
+        # auto-discovered copy of its repository or path key: both would write
+        # to the same directory, and the copy ignores docs_path and the ref.
+        auto_repos = []
+        for repo in repos:
+            owner = repo_owners.get(repo.name.lower()) or path_key_owners.get(repo.name.lower())
+            if owner:
+                logger.info(f"Skipping auto-discovered {repo.name}: the source {owner} replaces it")
+            else:
+                auto_repos.append(repo)
+        all_repos = [(repo, None) for repo in auto_repos] + manual_entries
 
         # Track ALL repos (whether they fetch successfully or not)
         # This prevents removing repos that temporarily fail to fetch
@@ -148,10 +179,8 @@ def main(config=None):
             active_repos.add(path_key)
 
         # Add manual repos to active set
-        for repo in manual_repos:
-            metadata = manual_repo_metadata.get(repo.name, {})
-            path_key = metadata.get("path_key", repo.name)
-            active_repos.add(path_key)
+        for _, metadata in manual_entries:
+            active_repos.add(metadata["path_key"])
 
         # Also mark repos from other orgs as active (don't clean them up when filtering by --org)
         # This prevents removing repos from other orgs when filtering by a specific org.
@@ -243,10 +272,10 @@ def main(config=None):
             logger.warning("No documentation repositories found")
         else:
             # Process repositories in parallel
-            def process_repo(repo):
-                # Check if this is a manual repo
-                is_manual = repo in manual_repos
-                metadata = manual_repo_metadata.get(repo.name, {}) if is_manual else {}
+            def process_repo(repo, metadata):
+                # A manual repo comes with the metadata of its source
+                is_manual = metadata is not None
+                metadata = metadata or {}
 
                 org_name = metadata.get("org_name", config.org_name)
 
@@ -306,8 +335,8 @@ def main(config=None):
             # Process up to 3 repositories in parallel
             with ThreadPoolExecutor(max_workers=3) as executor:
                 future_to_repo = {
-                    executor.submit(process_repo, repo): repo
-                    for repo in all_repos
+                    executor.submit(process_repo, repo, metadata): repo
+                    for repo, metadata in all_repos
                 }
 
                 processed_count = 0

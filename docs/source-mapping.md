@@ -60,7 +60,7 @@ To use a different file, set the `MAPPING_FILE` environment variable. OpenCrane 
 
 ## Entries that the fetch maintains
 
-For each repository that auto-discovery returns, `opencrane fetch` writes an entry with only `url`, `docs_path: docs`, and `manual: false`. The fetch never changes an entry with `manual: true` into an auto-discovered one, and never removes it. For the cleanup rules, see [How the fetch removes stale sources](fetching.md#how-the-fetch-removes-stale-sources).
+For each repository that auto-discovery returns and no entry with `manual: true` or `local: true` replaces, `opencrane fetch` writes an entry with only `url`, `docs_path: docs`, and `manual: false`. The fetch never changes an entry with `manual: true` into an auto-discovered one, and never removes it. For the cleanup rules, see [How the fetch removes stale sources](fetching.md#how-the-fetch-removes-stale-sources).
 
 Each fetch rewrites the entries with `manual: false`, so a field that you add to them is lost. On an entry with `manual: true`, the fetch updates only `url`, `docs_path`, `manual`, and the ref fields, and keeps every other field.
 

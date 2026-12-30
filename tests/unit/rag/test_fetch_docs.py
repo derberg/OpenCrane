@@ -604,6 +604,118 @@ class TestFetchDocsGitHub:
             "branch": "main",
         }
 
+    def test_manual_sources_that_share_a_repo_are_all_fetched(self, tmp_path):
+        """Two manual sources with the same repository each get their own docs_path and directory."""
+        setup_sources_yaml(tmp_path, {
+            "tsr": {"url": "https://github.com/otherorg/tsr", "manual": True, "docs_path": "docs/tsr"},
+            "tsr-engine": {"url": "https://github.com/otherorg/tsr", "manual": True, "docs_path": "docs/engine",
+                           "tag": "v2.0.0"},
+        })
+        config = Config(
+            org_name="myorg",
+            mapping_file=tmp_path / ".opencrane" / "config.yaml",
+            target_dir=tmp_path / ".opencrane" / "sources",
+        )
+
+        repo_fetcher = MagicMock()
+        repo_fetcher.get_documentation_repos.return_value = []
+        repo_fetcher.get_manual_repo.side_effect = lambda org, name: make_repo(name)
+        repo_fetcher.get_repo_files.return_value = [MagicMock()]
+
+        run_main_github(tmp_path, config, repo_fetcher)
+
+        fetched = sorted((kwargs["docs_path"], kwargs["ref_config"])
+                         for _, kwargs in repo_fetcher.get_repo_files.call_args_list)
+        assert fetched == [("docs/engine", {"tag": "v2.0.0"}), ("docs/tsr", None)]
+
+        mapping = SourceMapping(tmp_path / ".opencrane" / "config.yaml")
+        assert mapping.get_source("tsr")["docs_path"] == "docs/tsr"
+        assert mapping.get_source("tsr-engine")["docs_path"] == "docs/engine"
+
+    @pytest.mark.parametrize("path_key, url", [
+        ("tsr", "https://github.com/MyOrg/TSR"),
+        ("engine", "https://github.com/myorg/tsr"),
+        ("tsr", "https://github.com/otherorg/engine"),
+    ])
+    @pytest.mark.parametrize("manual_fetch_fails", [False, True])
+    def test_manual_source_replaces_the_auto_discovered_copy(self, tmp_path, path_key, url, manual_fetch_fails):
+        """A manual source and auto-discovery never fetch one repository or write one directory twice."""
+        setup_sources_yaml(tmp_path, {
+            path_key: {"url": url, "manual": True, "docs_path": "docs/engine", "tag": "v2.0.0"},
+        })
+        config = Config(
+            org_name="myorg",
+            mapping_file=tmp_path / ".opencrane" / "config.yaml",
+            target_dir=tmp_path / ".opencrane" / "sources",
+        )
+        config.auto_discovery_orgs = ["myorg"]
+
+        repo_fetcher = MagicMock()
+        repo_fetcher.get_documentation_repos.return_value = [make_repo("tsr"), make_repo("other")]
+        repo_fetcher.get_manual_repo.side_effect = (
+            RuntimeError("no access") if manual_fetch_fails else lambda org, name: make_repo(name))
+        repo_fetcher.get_repo_files.return_value = [MagicMock()]
+
+        run_main_github(tmp_path, config, repo_fetcher)
+
+        fetched = sorted(kwargs["docs_path"] for _, kwargs in repo_fetcher.get_repo_files.call_args_list)
+        assert fetched == (["docs"] if manual_fetch_fails else ["docs", "docs/engine"])
+
+        sources = SourceMapping(tmp_path / ".opencrane" / "config.yaml").get_all_sources()
+        assert set(sources) == {path_key, "other"}
+        assert sources[path_key]["manual"] is True
+        assert sources[path_key]["docs_path"] == "docs/engine"
+        assert sources[path_key]["tag"] == "v2.0.0"
+
+    @pytest.mark.parametrize("path_key, source, fetch_repo", [
+        ("tsr", {"url": "https://example.com/llms-full.txt", "type": "llmstxt", "manual": True}, ""),
+        ("tsr", {"local": True}, ""),
+        ("tsr", {"local": True, "docs_path": "guides", "url": "https://github.com/myorg/opencrane"}, ""),
+        ("engine", {"url": "https://github.com/myorg/tsr", "manual": True, "docs_path": "docs/engine"}, "tsr"),
+    ])
+    def test_auto_discovery_skips_a_repo_that_a_skipped_source_owns(self, tmp_path, path_key, source, fetch_repo):
+        """A source that the GitHub fetch skips still keeps its path key and its repository."""
+        setup_sources_yaml(tmp_path, {path_key: source})
+        config = Config(
+            org_name="myorg",
+            fetch_repo=fetch_repo,
+            mapping_file=tmp_path / ".opencrane" / "config.yaml",
+            target_dir=tmp_path / ".opencrane" / "sources",
+        )
+        config.auto_discovery_orgs = ["myorg"]
+
+        repo_fetcher = MagicMock()
+        repo_fetcher.get_documentation_repos.return_value = [make_repo("tsr")]
+        urlopen = MagicMock()
+        urlopen.return_value.__enter__.return_value.read.return_value = b"# Page"
+
+        run_main_github(tmp_path, config, repo_fetcher, mock_urlopen=urlopen)
+
+        repo_fetcher.get_repo_files.assert_not_called()
+        assert set(SourceMapping(tmp_path / ".opencrane" / "config.yaml").get_all_sources()) == {path_key}
+
+    def test_manual_source_with_the_old_name_of_a_repo_replaces_the_auto_discovered_copy(self, tmp_path):
+        """GitHub redirects a renamed repository, so its manual URL can have the old name."""
+        setup_sources_yaml(tmp_path, {
+            "engine": {"url": "https://github.com/myorg/old-tsr", "manual": True, "docs_path": "docs/engine"},
+        })
+        config = Config(
+            org_name="myorg",
+            mapping_file=tmp_path / ".opencrane" / "config.yaml",
+            target_dir=tmp_path / ".opencrane" / "sources",
+        )
+        config.auto_discovery_orgs = ["myorg"]
+
+        repo_fetcher = MagicMock()
+        repo_fetcher.get_documentation_repos.return_value = [make_repo("tsr")]
+        repo_fetcher.get_manual_repo.return_value = make_repo("tsr")
+        repo_fetcher.get_repo_files.return_value = [MagicMock()]
+
+        run_main_github(tmp_path, config, repo_fetcher)
+
+        assert [kwargs["docs_path"] for _, kwargs in repo_fetcher.get_repo_files.call_args_list] == ["docs/engine"]
+        assert set(SourceMapping(tmp_path / ".opencrane" / "config.yaml").get_all_sources()) == {"engine"}
+
     def test_manual_github_skips_self_reference(self, tmp_path, caplog):
         """A manual entry pointing at the current repo in our org is skipped."""
         setup_sources_yaml(tmp_path, {

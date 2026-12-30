@@ -145,8 +145,11 @@ def test_windows_opens_the_original(temp_root, stdio):
     assert server.get_milvus_service().kwargs == {}
 
 
-def test_a_server_url_in_milvus_db_path_is_not_a_local_index(temp_root, stdio):
-    stdio.setenv("MILVUS_DB_PATH", "http://milvus:19530")
+@pytest.mark.parametrize(
+    "url", ["http://milvus:19530", "HTTPS://milvus", "tcp://milvus:19530", "grpc://milvus:19530", "unix:/milvus.sock"]
+)
+def test_a_server_url_in_milvus_db_path_is_not_a_local_index(temp_root, stdio, url):
+    stdio.setenv("MILVUS_DB_PATH", url)
     assert server.get_milvus_service().kwargs == {}
 
 
@@ -168,7 +171,7 @@ def test_an_index_without_the_collection_is_read_again(temp_root, stdio):
     assert server.get_milvus_service() is server.get_milvus_service()
 
 
-def test_searches_a_copy_while_another_process_has_an_index_open(tmp_path, temp_root, monkeypatch):
+def test_two_servers_open_their_copies_of_a_real_index(tmp_path, temp_root, monkeypatch):
     db = tmp_path / "real" / "milvus.db"
     db.parent.mkdir()
     build = (

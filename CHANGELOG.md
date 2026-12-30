@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.46.1](https://github.com/derberg/OpenCrane/compare/v0.46.0...v0.46.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* let several stdio servers search one Milvus Lite index ([#158](https://github.com/derberg/OpenCrane/issues/158)) ([6912f02](https://github.com/derberg/OpenCrane/commit/6912f029f0eb1efb47347084e24941ea710ae937))
+
 ## [0.46.0](https://github.com/derberg/OpenCrane/compare/v0.45.0...v0.46.0) (2026-12-30)
 
 

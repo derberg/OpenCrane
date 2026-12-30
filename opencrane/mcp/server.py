@@ -15,6 +15,7 @@ import yaml
 from functools import partial
 from pathlib import Path
 from typing import List
+from urllib.parse import urlparse
 import jsonschema
 from mcp import MCPError
 from mcp.server import Server
@@ -29,6 +30,7 @@ from opencrane.mcp.services.embedding_settings import (
     resolve_embedding_settings,
     with_model_prompts,
 )
+from opencrane.mcp.services.index_copy import can_copy, copy_index, discard_copy
 from opencrane.mcp.services.milvus_client import MilvusService, milvus_lite_path
 from opencrane.mcp.services.keyword_search import KeywordSearchService
 from opencrane.mcp.services.reranker import CrossEncoderReranker, apply_reranker
@@ -60,6 +62,10 @@ _embedding_settings: EmbeddingSettings | None = None
 # MILVUS_HOST does not hold up the stdio handshake for the pymilvus default.
 _STARTUP_CONNECT_TIMEOUT = 3.0
 _milvus_service = None
+# True while the stdio server runs. It opens a private copy of a Milvus Lite
+# index, because every MCP client starts its own server. Not a context variable:
+# extra tools can connect from a thread that has no copy of the context.
+_copy_lite_index = False
 _keyword_service = None
 _reranker = None
 _reranker_resolved = False
@@ -282,22 +288,73 @@ def check_embedding_settings() -> None:
         f"query prompt {settings.query_prompt!r} (from {settings.query_prompt_source})"
     )
 
+
+# The URL schemes that pymilvus connects to as a server.
+_SERVER_URL_SCHEMES = {"unix", "http", "https", "tcp", "grpc"}
+
+
+class IndexNotReady(RuntimeError):
+    """A stdio server has no index to search yet."""
+
+
+def _stdio_lite_path() -> str | None:
+    """The local Milvus Lite path of a stdio server, else ``None``."""
+    lite_path = milvus_lite_path()
+    # MILVUS_DB_PATH also accepts the URL of a Milvus server.
+    if not _copy_lite_index or lite_path is None or urlparse(lite_path).scheme in _SERVER_URL_SCHEMES:
+        return None
+    return lite_path
+
+
+def _open_index_copy(lite_path: str) -> MilvusService:
+    """Open a private copy of the index, and delete the copy when it cannot serve."""
+    copy = copy_index(lite_path)
+    try:
+        service = MilvusService(lite_path=copy)
+        if not service.client.has_collection(service.collection_name):
+            # The copy never gets the collection, so a later call copies again.
+            raise IndexNotReady(
+                f"The index at {lite_path} has no collection {service.collection_name!r}. "
+                "Run 'opencrane index' first."
+            )
+        service.load_collection()
+    except BaseException:
+        discard_copy(copy)
+        raise
+    return service
+
+
+def _open_index(connect_timeout: float | None) -> MilvusService:
+    lite_path = _stdio_lite_path()
+    if lite_path is not None:
+        if not os.path.exists(lite_path):
+            # Milvus Lite would create the database and keep it locked, so
+            # 'opencrane index' could not write it.
+            raise IndexNotReady(f"No index at {lite_path}. Run 'opencrane index' first.")
+        # MilvusService explains a file, which is a Milvus Lite 2 database.
+        if os.path.isdir(lite_path) and can_copy():
+            return _open_index_copy(lite_path)
+    kwargs = {"connect_timeout": connect_timeout} if connect_timeout is not None else {}
+    service = MilvusService(**kwargs)
+    # Milvus Lite 3 does not keep a collection loaded across processes, and a
+    # released collection rejects every search and lookup. Loading a loaded
+    # collection is a no-op.
+    if service.client.has_collection(service.collection_name):
+        service.load_collection()
+    return service
+
+
 def _connect_milvus(connect_timeout: float | None = None):
-    """Create the Milvus service once; ``connect_timeout`` bounds the first connect."""
+    """Create the Milvus service once; ``connect_timeout`` bounds the first connect.
+
+    A failed connect or load raises to the caller and the service is not
+    cached, so the next call connects and loads again.
+    """
     global _milvus_service
     if _milvus_service is None:
         with _service_init_lock:
             if _milvus_service is None:
-                kwargs = {"connect_timeout": connect_timeout} if connect_timeout is not None else {}
-                service = MilvusService(**kwargs)
-                # Milvus Lite 3 does not keep a collection loaded across
-                # processes, and a released collection rejects every search and
-                # lookup. Loading a loaded collection is a no-op. A failed load
-                # raises to the caller and the service is not cached, so the
-                # next call connects and loads again.
-                if service.client.has_collection(service.collection_name):
-                    service.load_collection()
-                _milvus_service = service
+                _milvus_service = _open_index(connect_timeout)
     return _milvus_service
 
 
@@ -634,11 +691,15 @@ def _get_indexed_chunk_types() -> set[str]:
     column, never the corpus) and cached, so the server can tailor its tool list
     without loading chunks into memory and without depending on a sidecar file
     that could get separated from the database. A failed read gives an empty set
-    that is not cached, so the next call reads again.
+    that is not cached, so the next call reads again. So does a stdio server
+    without an index, which still lists the tools that need no chunk type.
     """
     global _chunk_types_cache
     if _chunk_types_cache is None:
-        milvus = get_milvus_service()
+        try:
+            milvus = get_milvus_service()
+        except IndexNotReady:
+            return set()
         try:
             _chunk_types_cache = milvus.distinct_chunk_types()
         except Exception as exc:
@@ -2822,6 +2883,15 @@ def _add_stdio_skills() -> None:
 
 async def main():
     """Main entry point for the MCP server."""
+    global _copy_lite_index
+    _copy_lite_index = True
+    try:
+        await _serve_stdio()
+    finally:
+        _copy_lite_index = False
+
+
+async def _serve_stdio():
     global _extra_tools
     _extra_tools = load_extra_tools()
 

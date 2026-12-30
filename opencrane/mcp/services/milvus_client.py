@@ -215,14 +215,16 @@ class MilvusService:
         port: int = None,
         collection_name: str = None,
         connect_timeout: Optional[float] = None,
+        lite_path: Optional[str] = None,
     ):
         """Connect to Milvus.
 
         ``connect_timeout`` bounds the wait for a Milvus server to answer, in
-        seconds. ``None`` keeps the pymilvus default.
+        seconds. ``None`` keeps the pymilvus default. ``lite_path`` opens the
+        Milvus Lite database there instead of the configured one.
         """
         self.config = get_config()
-        milvus_db_path = milvus_lite_path()
+        milvus_db_path = lite_path or milvus_lite_path()
         if milvus_db_path:
             if os.path.isfile(milvus_db_path):
                 # Milvus Lite 3 stores a database as a directory at the .db path

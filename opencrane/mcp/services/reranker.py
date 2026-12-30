@@ -39,20 +39,23 @@ def candidate_text(candidate: dict) -> str:
     """Return the text of a search candidate as a string.
 
     Search backends always return ``content`` as a string, and the content of a
-    tree walker chunk as JSON. That chunk gets its path on top, as in the other
-    search stages. The dict/list branch is defensive: it dumps structured
-    content as YAML if a caller passes it.
+    tree walker chunk as JSON. That chunk gets its path on top, and a text chunk
+    gets its heading path, as in the other search stages. The dict/list branch
+    is defensive: it dumps structured content as YAML if a caller passes it.
     """
     content = candidate.get("content", "")
     if isinstance(content, (dict, list)):
         return yaml.dump(content, default_flow_style=False, allow_unicode=True)
     text = str(content)
-    if not text.startswith(("{", "[")):
-        return text
     try:
-        return search_text(text, json.loads(text), json.loads(candidate.get("metadata_json") or "{}"))
+        metadata = json.loads(candidate.get("metadata_json") or "{}")
     except json.JSONDecodeError:
         return text
+    try:
+        parsed = json.loads(text) if text.startswith(("{", "[")) else text
+    except json.JSONDecodeError:
+        parsed = text  # prose that starts with a link, an alert or a template tag
+    return search_text(text, parsed, metadata)
 
 
 class CrossEncoderReranker:

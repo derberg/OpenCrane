@@ -6,9 +6,12 @@ from typing import Any, Dict, List
 # that an older version embedded is embedded and indexed again.
 # 1: the chunk content only. 2: chunks of tree walkers start with their path.
 # 3: the path of a CRD chunk starts with the kind of the CRD.
+# 4: text chunks that start without a heading, such as the text after a code
+#    block, start with their heading path.
 PLAIN_TEXT_FORMAT = 1
 NAMED_TEXT_FORMAT = 2
 KIND_TEXT_FORMAT = 3
+HEADED_TEXT_FORMAT = 4
 
 
 def element_path(content: Any, metadata: Dict[str, Any] | None) -> str:
@@ -36,9 +39,30 @@ def crd_kind(content: Any, metadata: Dict[str, Any] | None) -> str:
     return str((metadata or {}).get("crd_kind") or "")
 
 
+def heading_path(content: Any, metadata: Dict[str, Any] | None) -> str:
+    """The heading path of a text chunk that starts without a heading, or an empty string.
+
+    List, table and code chunks start with ``# <breadcrumb_path>``, and the first
+    prose chunk of a section starts with its heading. A path on top of those
+    repeats the heading and lowers the retrieval scores. A YAML example and the
+    text after a code block or a list never say which page they belong to.
+    A leading ``#`` line counts only when it names a part of the path, because
+    in a YAML example it is a comment.
+    """
+    if not isinstance(content, str):
+        return ""
+    path = str((metadata or {}).get("breadcrumb_path") or "")
+    first_line = content.lstrip().partition("\n")[0]
+    if first_line.startswith("#"):
+        heading = first_line.lstrip("#").strip().lower()
+        if f" > {heading} > " in f" > {path.lower()} > ":
+            return ""
+    return path
+
+
 def search_text(text: str, content: Any, metadata: Dict[str, Any] | None) -> str:
-    """Put the element path above *text*, which is *content* as a string."""
-    path = element_path(content, metadata)
+    """Put the element path or the heading path above *text*, which is *content* as a string."""
+    path = element_path(content, metadata) or heading_path(content, metadata)
     return f"{path}\n{text}" if path else text
 
 
@@ -48,6 +72,8 @@ def text_format(chunks: List[Dict[str, Any]]) -> int:
     A corpus keeps the oldest version that gives its text, so an upgrade embeds
     it again only when its text changes.
     """
+    if any(heading_path(chunk.get("content"), chunk.get("metadata")) for chunk in chunks):
+        return HEADED_TEXT_FORMAT
     if any(crd_kind(chunk.get("content"), chunk.get("metadata")) for chunk in chunks):
         return KIND_TEXT_FORMAT
     if any(element_path(chunk.get("content"), chunk.get("metadata")) for chunk in chunks):

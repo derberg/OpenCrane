@@ -43,7 +43,7 @@ def _chunk(chunk_id, content, chunk_type, **metadata):
 RECEIVER = _chunk("receiver", SCHEMA, "crd_definition", breadcrumb_path=PATH, crd_kind="CDFReceiver")
 SENDER = _chunk("sender", SCHEMA, "crd_definition", breadcrumb_path=PATH, crd_kind="CDFSender")
 OPERATION = _chunk("op", {"action": "receive"}, "asyncapi_spec", breadcrumb_path="operations.onUserSignUp")
-PROSE = _chunk("prose", "Some prose.", "prose", breadcrumb_path="Page > Section")
+PROSE = _chunk("prose", "# Section\n\nSome prose.", "prose", breadcrumb_path="Page > Section")
 
 
 @pytest.fixture(autouse=True)

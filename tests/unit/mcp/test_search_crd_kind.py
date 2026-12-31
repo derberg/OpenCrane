@@ -49,6 +49,7 @@ SENDER = _chunk("sender", SCHEMA, "crd_definition", breadcrumb_path=PATH,
                 crd_property_path="spec.selector", crd_kind="CDFSender")
 OPERATION = _chunk("op", {"action": "receive"}, "asyncapi_spec", breadcrumb_path="operations.onUserSignUp")
 PROSE = _chunk("prose", "# Section\n\nSome prose.", "prose", breadcrumb_path="Page > Section")
+HEADLESS = _chunk("headless", "kind: Lantern", "yaml_content", breadcrumb_path="Page > Example")
 
 
 @pytest.fixture(autouse=True)
@@ -80,6 +81,10 @@ def test_keyword_search_finds_a_crd_chunk_by_kind():
     ("spec.lamp.wickLength", "wick length"),
     ("spec.lamps.items.wick_length", "wick length"),
     ("spec.lamp.brightness", "brightness"),
+    ("spec.lamp.TLSConfig", "tls config"),
+    ("spec.lamp.oilIPPool", "oil ip pool"),
+    ("spec.lamp.podCIDRs", "pod cidrs"),
+    ("spec.lamp.enableIPsec", "enable ipsec"),
 ])
 def test_search_text_has_the_words_of_the_field_name(path, words):
     metadata = {"breadcrumb_path": f"spec.versions[0].schema.openAPIV3Schema.properties.{path}",
@@ -97,6 +102,12 @@ def test_keyword_search_finds_a_crd_field_by_its_words_without_the_kind():
     assert [hit["chunk_id"] for hit in hits if hit["distance"] > 0] == ["wickLength"]
 
 
+def test_similarity_cutoff_keeps_a_search_for_the_full_location_of_a_crd_field():
+    service = KeywordSearchService(chunks=[RECEIVER, PROSE, OPERATION])
+    assert service.matches_every_term(PATH)
+    assert not service.matches_every_term(f"{PATH}.missing")
+
+
 def test_reranker_reads_the_crd_kind():
     candidate = {"content": json.dumps(SCHEMA), "metadata_json": json.dumps(RECEIVER["metadata"])}
     assert candidate_text(candidate) == f'CDFReceiver: spec.selector (selector)\n{json.dumps(SCHEMA)}'
@@ -104,6 +115,7 @@ def test_reranker_reads_the_crd_kind():
 
 @pytest.mark.parametrize("chunks, version", [
     ([RECEIVER, PROSE, OPERATION], FIELD_TEXT_FORMAT),
+    ([HEADLESS, RECEIVER], FIELD_TEXT_FORMAT),
     ([PROSE, OPERATION], NAMED_TEXT_FORMAT),
     ([PROSE], PLAIN_TEXT_FORMAT),
 ])

@@ -15,7 +15,9 @@ NAMED_TEXT_FORMAT = 2
 HEADED_TEXT_FORMAT = 4
 FIELD_TEXT_FORMAT = 5
 
-_WORD_BREAK_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|[_-]+")
+# Breaks camel case, and an acronym from the word after it: "TLSConfig" gives
+# "TLS Config", while "podCIDRs" and "enableIPsec" keep "CIDRs" and "IPsec" whole.
+_WORD_BREAK_RE = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z]{2})(?=[A-Z][a-z]{2})|[_-]+")
 
 
 def element_path(content: Any, metadata: Dict[str, Any] | None) -> str:

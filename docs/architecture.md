@@ -168,7 +168,7 @@ The `HYBRID_FUSION` environment variable selects how hybrid search merges the re
 
 A change to any `HYBRID_*` variable needs a server restart but no re-indexing.
 
-A tree walker chunk stores the body of an element, and the name of the element is only in its `breadcrumb_path`. Semantic search, keyword search, and the built-in reranker therefore read that path together with the content.
+A tree walker chunk stores the body of an element, and the name of the element is only in its `breadcrumb_path`. Semantic search, keyword search, and the built-in reranker therefore read that path together with the content. For a chunk of a Kubernetes CustomResourceDefinition (CRD), they read the kind, the path that starts at `spec`, and the words of the field name instead, such as `Lantern: spec.wickLength (wick length)`.
 
 The BM25 index uses the `simple` tokenizer by default. This tokenizer lowercases text and splits it on every character that is not a letter, a digit, or an underscore, so `5.4.1` and `4.5.1` produce the same tokens. To keep dotted and hyphenated identifiers as one token, set the `BM25_TOKENIZER` environment variable to `identifier`. This tokenizer also emits the parts of each identifier, so a query for `gtp` still matches `GTP-U`. A change of tokenizer needs a server restart but no re-indexing.
 

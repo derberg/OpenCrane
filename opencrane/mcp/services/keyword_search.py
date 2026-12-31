@@ -228,9 +228,16 @@ class KeywordSearchService:
         """Return whether one of the best keyword hits holds every term of *query*.
 
         An exact identifier has a low cosine similarity even to the chunk that
-        documents it, so a similarity cutoff needs this second signal.
+        documents it, so a similarity cutoff needs this second signal. The full
+        path of a CRD chunk counts too: results show it as the location, but the
+        indexed text has only the short path.
         """
         terms = set(self._tokenize(query))
         if not terms:
             return False
-        return any(terms <= set(doc.tokens) for doc, _ in self._top_docs(query, **filters))
+
+        def _terms_of(doc: KeywordDoc) -> set:
+            path = json.loads(doc.metadata_json).get("breadcrumb_path") if doc.chunk_type == "crd_definition" else None
+            return {*doc.tokens, *self._tokenize(str(path or ""))}
+
+        return any(terms <= _terms_of(doc) for doc, _ in self._top_docs(query, **filters))

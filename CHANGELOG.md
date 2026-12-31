@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.47.0](https://github.com/derberg/OpenCrane/compare/v0.46.1...v0.47.0) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* when your documentation has Kubernetes CRDs, run `opencrane embed` and then `opencrane index` after the upgrade. The first command embeds all chunks again, and the second one rebuilds the collection. Searches fail until the rebuild finishes. You do not need to change your configuration.
+
+### Features
+
+* put the field name in words in the search text of CRD chunks ([#160](https://github.com/derberg/OpenCrane/issues/160)) ([5bf9020](https://github.com/derberg/OpenCrane/commit/5bf902085f450012a5d90280c5f10cf0fdf59a81))
+
 ## [0.46.1](https://github.com/derberg/OpenCrane/compare/v0.46.0...v0.46.1) (2026-12-30)
 
 

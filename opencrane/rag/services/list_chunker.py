@@ -17,7 +17,14 @@ from typing import List, Optional, Tuple
 from opencrane.rag.services.base_strategy import ProcessingStrategy
 from opencrane.rag.services.prose_chunker import ProseChunkingStrategy
 from opencrane.rag.services.utils.chunk_id_generator import generate_unique_chunk_id
-from opencrane.rag.services.utils.markdown_structure import fence_mask, fence_roles, lead_in_line
+from opencrane.rag.services.utils.markdown_structure import (
+    fence_mask,
+    fence_roles,
+    is_heading_and_lead_in_only,
+    is_lead_in_only,
+    lead_in_line,
+)
+from opencrane.shared.config import get_config
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
 
@@ -97,8 +104,11 @@ class ListChunkingStrategy(ProcessingStrategy):
         # The sentence right before a list that introduces it, such as
         # "Prerequisites:". Every item of that list repeats it.
         lead_in: Optional[str] = None
+        config = get_config()
+        min_tokens = config.prose_min_chunk_tokens
+        max_tokens = config.prose_max_chunk_tokens
 
-        for kind, payload in segments:
+        for idx, (kind, payload) in enumerate(segments):
             if kind == "prose":
                 # Update heading stack from prose lines so the breadcrumb
                 # reflects the nearest heading ancestry for any following list.
@@ -106,8 +116,23 @@ class ListChunkingStrategy(ProcessingStrategy):
                 if new_breadcrumb != section_breadcrumb:
                     section_breadcrumb = new_breadcrumb
                     list_ordinal_in_section = 0
+                seg_text = "\n".join(payload)
+                next_is_list = idx + 1 < len(segments) and segments[idx + 1][0] == "list"
+                seg_lead_in = lead_in_line(seg_text) if next_is_list else None
+                if (
+                    min_tokens > 0
+                    and next_is_list
+                    and seg_lead_in
+                    and (is_lead_in_only(seg_text) or is_heading_and_lead_in_only(seg_text))
+                    and get_token_count(seg_text) < min_tokens
+                ):
+                    pending_headings.extend(
+                        line.strip() for line in payload if _HEADING_RE.match(line.strip())
+                    )
+                    lead_in = seg_lead_in
+                    continue
                 prose_chunks = prose_strategy.process(
-                    _ProseNode("\n".join(payload), source_url), source_file
+                    _ProseNode(seg_text, source_url), source_file
                 )
                 if prose_chunks:
                     first = prose_chunks[0]
@@ -115,7 +140,7 @@ class ListChunkingStrategy(ProcessingStrategy):
                     pending_headings = []
                 pending_headings += prose_strategy._skipped_headings
                 chunks.extend(prose_chunks)
-                lead_in = lead_in_line("\n".join(payload))
+                lead_in = seg_lead_in or lead_in_line(seg_text)
             elif kind == "list":
                 list_ordinal_in_section += 1
                 list_chunks = self._make_list_chunks(
@@ -125,6 +150,8 @@ class ListChunkingStrategy(ProcessingStrategy):
                     source_file=source_file,
                     source_url=source_url,
                     lead_in=lead_in,
+                    min_tokens=min_tokens,
+                    max_tokens=max_tokens,
                 )
                 lead_in = None
                 if list_chunks:
@@ -287,6 +314,8 @@ class ListChunkingStrategy(ProcessingStrategy):
         source_file: Path,
         source_url: Optional[str],
         lead_in: Optional[str] = None,
+        min_tokens: int = 0,
+        max_tokens: int = 0,
     ) -> List[Chunk]:
         top_items = self._parse_items(list_lines)
         if not top_items:
@@ -302,6 +331,10 @@ class ListChunkingStrategy(ProcessingStrategy):
         def walk(items: List[_Item], parent: Optional[_Item]):
             for it in items:
                 it.parent = parent
+            if min_tokens > 0:
+                for it in items:
+                    self._fold_small_children(it, breadcrumb, lead_in, min_tokens, max_tokens)
+                items = self._merge_small_siblings(items, breadcrumb, lead_in, min_tokens, max_tokens)
             # Generate chunk_ids and list_ids for the whole group.
             for idx, it in enumerate(items, start=1):
                 it.position = idx
@@ -344,6 +377,110 @@ class ListChunkingStrategy(ProcessingStrategy):
 
         walk(top_items, None)
         return chunks
+
+    def _subtree_lines(self, item: _Item) -> List[str]:
+        """Collect raw lines of *item* and all its nested descendants."""
+        lines = list(item.body_lines)
+        for child in item.children:
+            lines.extend(self._subtree_lines(child))
+        return lines
+
+    def _has_small_descendant(self, item: _Item, breadcrumb: str, lead_in: Optional[str], min_tokens: int) -> bool:
+        """True when any nested child of *item* would produce a chunk below *min_tokens*."""
+        for child in item.children:
+            child.parent = item
+            if get_token_count(self._build_item_content(child, breadcrumb, lead_in)) < min_tokens:
+                return True
+            if self._has_small_descendant(child, breadcrumb, lead_in, min_tokens):
+                return True
+        return False
+
+    def _fold_small_children(
+        self,
+        item: _Item,
+        breadcrumb: str,
+        lead_in: Optional[str],
+        min_tokens: int,
+        max_tokens: int,
+    ) -> None:
+        """Keep a list item and its small sub-items in one chunk while under *max_tokens*."""
+        if not item.children or not self._has_small_descendant(item, breadcrumb, lead_in, min_tokens):
+            return
+        folded_lines = self._subtree_lines(item)
+        saved_lines, saved_children = item.body_lines, item.children
+        item.body_lines = folded_lines
+        item.children = []
+        if max_tokens > 0 and get_token_count(self._build_item_content(item, breadcrumb, lead_in)) > max_tokens:
+            item.body_lines, item.children = saved_lines, saved_children
+
+    def _combine_sibling_items(self, group: List[_Item]) -> _Item:
+        """Merge a consecutive group of childless sibling items into one _Item."""
+        if len(group) == 1:
+            return group[0]
+        first = group[0]
+        body_lines = [line for it in group for line in it.body_lines]
+        return _Item(
+            style=first.style,
+            marker=first.marker,
+            indent=first.indent,
+            depth=first.depth,
+            first_line=first.first_line,
+            body_lines=body_lines,
+            content_indent=first.content_indent,
+            children=[],
+            parent=first.parent,
+        )
+
+    def _merge_small_siblings(
+        self,
+        items: List[_Item],
+        breadcrumb: str,
+        lead_in: Optional[str],
+        min_tokens: int,
+        max_tokens: int,
+    ) -> List[_Item]:
+        """Merge consecutive small childless sibling items within one list."""
+        if len(items) <= 1:
+            return items
+
+        def tokens_of(group: List[_Item]) -> int:
+            return get_token_count(self._build_item_content(self._combine_sibling_items(group), breadcrumb, lead_in))
+
+        def fits(group: List[_Item]) -> bool:
+            return max_tokens <= 0 or tokens_of(group) <= max_tokens
+
+        # Pass 1: pack small consecutive childless items forward.
+        groups: List[List[_Item]] = []
+        i = 0
+        while i < len(items):
+            group = [items[i]]
+            if not items[i].children:
+                while (
+                    tokens_of(group) < min_tokens
+                    and i + 1 < len(items)
+                    and not items[i + 1].children
+                    and fits(group + [items[i + 1]])
+                ):
+                    i += 1
+                    group.append(items[i])
+            groups.append(group)
+            i += 1
+
+        # Pass 2: merge a trailing small childless group backward if it fits.
+        merged_groups: List[List[_Item]] = []
+        for group in groups:
+            if (
+                merged_groups
+                and not merged_groups[-1][0].children
+                and not group[0].children
+                and tokens_of(group) < min_tokens
+                and fits(merged_groups[-1] + group)
+            ):
+                merged_groups[-1].extend(group)
+            else:
+                merged_groups.append(group)
+
+        return [self._combine_sibling_items(g) for g in merged_groups]
 
     # --- parsing list items --------------------------------------------------
 

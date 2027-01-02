@@ -165,12 +165,27 @@ class HeadingTracker:
             self.stack.append((level, m.group(2).strip()))
 
 
+# A full-stop sentence that introduces a list, table or code block right after it.
+_FOLLOWING_LEAD_IN_RE = re.compile(
+    r"(?:\bthe\s+following\b"
+    r"|\bfollowing\s+(?:steps?|items?|options?|parameters?|fields?|examples?|commands?|"
+    r"table|list|configuration|yaml|manifest|settings?|values?|prerequisites?|"
+    r"requirements?|rules?|codes?|metrics?|alerts?)\b"
+    r"|\b(?:shown|listed|described|defined|configured|given|detailed|outlined)\s+below\b"
+    r"|\bbelow\.$)",
+    re.IGNORECASE,
+)
+
+
 def lead_in_line(text: str) -> Optional[str]:
     """Return the sentence that introduces what follows ``text``, or None.
 
     It is the last non-blank line of ``text`` when that line is not a
-    heading, a fence or a table row and ends with a colon, such as
-    "Prerequisites:" or "Run this command:".
+    heading, a fence or a table row and either:
+
+    - ends with a colon, such as ``Prerequisites:`` or ``Run this command:``; or
+    - ends with a full stop and names what follows, such as
+      ``The following prerequisites are required.`` or ``See the example below.``.
     """
     for line in reversed(text.split("\n")):
         stripped = line.strip()
@@ -178,8 +193,29 @@ def lead_in_line(text: str) -> Optional[str]:
             continue
         if _HEADING_RE.match(stripped) or _FENCE_LINE_RE.match(line) or stripped.startswith("|"):
             return None
-        return stripped if stripped.endswith(":") else None
+        if stripped.endswith(":"):
+            return stripped
+        if stripped.endswith(".") and _FOLLOWING_LEAD_IN_RE.search(stripped):
+            return stripped
+        return None
     return None
+
+
+def is_lead_in_only(text: str) -> bool:
+    """True when ``text`` contains only a single lead-in line and no headings or other text."""
+    non_blank = [line.strip() for line in text.split("\n") if line.strip()]
+    return len(non_blank) == 1 and lead_in_line(non_blank[0]) is not None
+
+
+def is_heading_and_lead_in_only(text: str) -> bool:
+    """True when ``text`` has only heading lines followed by a single lead-in line."""
+    non_blank = [line.strip() for line in text.split("\n") if line.strip()]
+    if len(non_blank) < 2:
+        return False
+    return (
+        all(_HEADING_RE.match(line) for line in non_blank[:-1])
+        and lead_in_line(non_blank[-1]) is not None
+    )
 
 
 def update_heading_stack(heading_stack: List[Tuple[int, str]], text: str) -> None:

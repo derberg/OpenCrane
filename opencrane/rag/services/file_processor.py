@@ -17,10 +17,14 @@ from opencrane.rag.services.utils.blocks import find_blocks
 from opencrane.rag.services.utils.markdown_structure import (
     FenceTracker,
     HeadingTracker,
+    is_heading_and_lead_in_only,
+    is_lead_in_only,
     lead_in_line,
     list_item_fence_mask,
     wrap_in_fence,
 )
+from opencrane.shared.config import get_config
+from opencrane.shared.utils.token_counter import get_token_count
 from opencrane.shared.models.chunk import (
     BUILTIN_PROSE_METADATA_KEYS,
     Chunk,
@@ -161,10 +165,14 @@ class TextItem:
         # The sentence that ends the part of the page right before this item
         # and introduces it, such as "Run this command:".
         self.lead_in = None
+        # True when this prose item only holds the lead-in absorbed by the
+        # block right after it, so no separate prose chunk should be emitted.
+        self._absorbed_lead_in = False
 
 
 def _assign_lead_ins(items):
     """Give each item the lead-in sentence of the prose part right before it."""
+    min_tokens = get_config().prose_min_chunk_tokens
     previous = None
     for item in items:
         if (
@@ -174,6 +182,15 @@ def _assign_lead_ins(items):
             and not previous.text.lstrip().startswith(('```', '~~~'))
         ):
             item.lead_in = lead_in_line(previous.text)
+            if (
+                min_tokens > 0
+                and item.lead_in
+                and item.block_tag is None
+                and item.text.lstrip().startswith(('```', '~~~'))
+                and (is_lead_in_only(previous.text) or is_heading_and_lead_in_only(previous.text))
+                and get_token_count(previous.text) < min_tokens
+            ):
+                previous._absorbed_lead_in = True
         previous = item
     return items
 
@@ -244,28 +261,23 @@ def extract_yaml_items(sections):
             
             if yaml_blocks:
                 logger.debug(f"Extracted {len(yaml_blocks)} YAML blocks")
-                # Create separate items for each YAML block
-                for block in yaml_blocks:
-                    # Wrap in fenced block so YamlChunkingStrategy can process it
-                    yaml_text = wrap_in_fence(block.yaml_content, 'yaml')
-                    result.append(TextItem(yaml_text, block.source_url, section.heading_ancestry))
-
-                # Keep the surrounding prose, with the extracted
-                # fences dropped by their line spans — each YAML
-                # block must be owned by exactly one item, or
-                # code-heavy sections get their YAML chunked a
-                # second time by the code strategy.
+                # Emit surrounding prose and extracted YAML blocks in reading
+                # order, keeping heading ancestry accurate across the section
+                # so each YAML block receives its breadcrumb and lead-in.
                 lines = section.text.split('\n')
-                owned = {
-                    n
-                    for block in yaml_blocks
-                    for n in range(block.line_start - 1, block.line_end)
-                }
-                remainder = '\n'.join(
-                    line for n, line in enumerate(lines) if n not in owned
-                )
-                if remainder.strip():
-                    result.append(TextItem(remainder, section.source_url, section.heading_ancestry))
+                tracker = HeadingTracker(list(section.heading_ancestry))
+                cursor = 0
+                for block in yaml_blocks:
+                    before = '\n'.join(lines[cursor:block.line_start - 1])
+                    if before.strip():
+                        result.append(TextItem(before, section.source_url, list(tracker.stack)))
+                        tracker.feed(before)
+                    yaml_text = wrap_in_fence(block.yaml_content, 'yaml')
+                    result.append(TextItem(yaml_text, block.source_url or section.source_url, list(tracker.stack)))
+                    cursor = block.line_end
+                after = '\n'.join(lines[cursor:])
+                if after.strip():
+                    result.append(TextItem(after, section.source_url, list(tracker.stack)))
             else:
                 result.append(section)
         else:
@@ -323,6 +335,9 @@ class FileProcessor:
         # above a block. They go with the next chunk, so navigation keeps them.
         pending_headings: List[str] = []
         for item in items:
+            if getattr(item, '_absorbed_lead_in', False):
+                pending_headings += _heading_lines(getattr(item, 'text', ''))
+                continue
             first_new = len(chunks)
             winner = None
             if isinstance(item, TextItem):

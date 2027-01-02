@@ -10,6 +10,7 @@ from opencrane.rag.services.utils.markdown_structure import (
     HeadingTracker,
     fence_roles,
     has_fence_outside_list_items,
+    is_lead_in_only,
     lead_in_line,
     strip_text,
     wrap_in_fence,
@@ -102,13 +103,21 @@ class CodeChunkingStrategy(ProcessingStrategy):
             # that introduces it, such as "Run this command:".
             tracker = HeadingTracker(list(getattr(node, 'heading_ancestry', None) or []))
             lead_in = getattr(node, 'lead_in', None)
-            for kind, language, content in segments:
+            min_tokens = get_config().prose_min_chunk_tokens
+            for idx, (kind, language, content) in enumerate(segments):
                 if kind == 'code':
                     breadcrumb = " > ".join(title for _, title in tracker.stack)
                     self._add_code(chunks, content, language, source_file, node_source_url, breadcrumb, lead_in)
                     lead_in = None
                 else:
-                    chunks.extend(self._prose_chunks(content, source_file, node_source_url))
+                    next_is_code = idx + 1 < len(segments) and segments[idx + 1][0] == 'code'
+                    if not (
+                        min_tokens > 0
+                        and next_is_code
+                        and is_lead_in_only(content)
+                        and get_token_count(content) < min_tokens
+                    ):
+                        chunks.extend(self._prose_chunks(content, source_file, node_source_url))
                     tracker.feed(content)
                     lead_in = lead_in_line(content)
 

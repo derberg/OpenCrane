@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from opencrane.rag.services.file_processor import FileProcessor
 from opencrane.rag.services.chunk_serializer import ChunkSerializer
+from opencrane.rag.services.k8s_schema_dedup import deduplicate_k8s_schemas
 from opencrane.rag.services.source_mapping import SourceMapping
 from opencrane.rag.services.source_resolver import SourceResolver
 from opencrane.rag.services.utils.markdown_structure import FenceTracker
@@ -398,10 +399,12 @@ def main(config=None, llmstxt_dir=None, chunks_file=None):
         _annotate_section_anchors(chunks, cfg)
         _annotate_prose_navigation(chunks, cfg)
 
-        mapping_file = get_config().mapping_file
+        runtime_cfg = get_config()
+        mapping_file = runtime_cfg.mapping_file
         if not mapping_file.is_absolute():
             mapping_file = Path.cwd() / mapping_file
         _annotate_source_names(chunks, mapping_file)
+        chunks = deduplicate_k8s_schemas(chunks, runtime_cfg.yaml_dedup_k8s_schemas)
 
         ChunkSerializer.serialize_chunks(chunks, output)
 

@@ -6,6 +6,7 @@ import logging
 from typing import List, Dict, Any
 from pathlib import Path
 from opencrane.rag.services.base_strategy import ProcessingStrategy
+from opencrane.rag.services.utils.markdown_structure import wrap_in_fence
 from opencrane.shared.models.chunk import Chunk
 from opencrane.shared.utils.token_counter import get_token_count
 from opencrane.shared.utils.metadata_helpers import extract_crd_identity, is_asyncapi_spec, is_openapi_spec, extract_openapi_metadata, is_json_schema
@@ -209,6 +210,8 @@ class YamlChunkingStrategy(ProcessingStrategy):
         # The headings above the YAML block, so the chunk records the section it sits in.
         ancestry = getattr(node, 'heading_ancestry', None)
         breadcrumb = " > ".join(title for _, title in ancestry) if isinstance(ancestry, list) else ""
+        lead_in = getattr(node, 'lead_in', None)
+        lead_in = lead_in if isinstance(lead_in, str) else None
 
         text = node.text.strip()
         
@@ -245,7 +248,9 @@ class YamlChunkingStrategy(ProcessingStrategy):
                 chunks.extend(tree_chunks)
             else:
                 # Fall back to legacy processing
-                doc_chunks = self._process_yaml_doc(doc, source_file, config, base_source_url, breadcrumb, source)
+                doc_chunks = self._process_yaml_doc(
+                    doc, source_file, config, base_source_url, breadcrumb, source, lead_in
+                )
                 chunks.extend(doc_chunks)
 
         return chunks
@@ -293,7 +298,7 @@ class YamlChunkingStrategy(ProcessingStrategy):
 
     def _process_yaml_doc(
         self, doc: Dict[str, Any], source_file: Path, config, base_source_url: str | None = None,
-        breadcrumb: str = "", source: str = "",
+        breadcrumb: str = "", source: str = "", lead_in: str | None = None,
     ) -> List[Chunk]:
         """Process a single YAML document (legacy fallback for non-CRD/OpenAPI).
         
@@ -307,10 +312,11 @@ class YamlChunkingStrategy(ProcessingStrategy):
                 document would change what it means (``on:`` becomes
                 ``true:``, ``1.10`` becomes ``1.1``), so the chunk keeps this
                 text when there is one.
+            lead_in: Sentence that introduces the YAML block, such as
+                ``"See the configuration example:"``.
         """
         text = source or yaml.dump(doc, default_flow_style=False, sort_keys=False)
-        token_count = get_token_count(text)
-        
+
         # For non-tree-walker YAML, use yaml_content type
         # This avoids validation errors for missing tree metadata
         metadata = {}
@@ -319,6 +325,13 @@ class YamlChunkingStrategy(ProcessingStrategy):
             metadata["source_url"] = source_url
         if breadcrumb:
             metadata["breadcrumb_path"] = breadcrumb
+        if lead_in:
+            header = "\n".join(part for part in (f"# {breadcrumb}" if breadcrumb else "", lead_in) if part)
+            content = f"{header}\n\n{wrap_in_fence(text.rstrip(), 'yaml')}"
+            metadata["yaml_caption"] = lead_in
+        else:
+            content = text
+        token_count = get_token_count(content)
         
         # Check if this looks like a CRD (but not a full K8s CRD definition)
         identity = extract_crd_identity(doc)
@@ -328,7 +341,7 @@ class YamlChunkingStrategy(ProcessingStrategy):
         # Generate deterministic chunk ID based on content
         from .utils.chunk_id_generator import generate_unique_chunk_id
         chunk_id = generate_unique_chunk_id(
-            content=text,
+            content=content,
             source_file=str(source_file),
             chunk_type="yaml_content",
             metadata=metadata
@@ -336,7 +349,7 @@ class YamlChunkingStrategy(ProcessingStrategy):
 
         chunk = Chunk(
             chunk_id=chunk_id,
-            content=text,
+            content=content,
             source_file=str(source_file),
             chunk_type="yaml_content",  # Use generic type for non-tree-walker YAML
             metadata=metadata,
